@@ -5,7 +5,6 @@
 
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- Spring Boot -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -13,24 +12,21 @@
         <relativePath/>
     </parent>
 
-    <!-- Project information -->
     <groupId>tn.bloodlink</groupId>
     <artifactId>donor-service</artifactId>
     <version>1.0.0</version>
     <name>donor-service</name>
     <description>BloodLink - donor REST service</description>
 
-    <!-- Properties -->
     <properties>
         <java.version>17</java.version>
         <grpc.version>1.62.2</grpc.version>
         <protobuf.version>3.25.3</protobuf.version>
     </properties>
 
-    <!-- Dependencies -->
     <dependencies>
 
-        <!-- Existing REST dependencies -->
+        <!-- REST / M3 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
@@ -63,7 +59,7 @@
             <version>2.6.0</version>
         </dependency>
 
-        <!-- gRPC client -->
+        <!-- gRPC client / M4 -->
         <dependency>
             <groupId>net.devh</groupId>
             <artifactId>grpc-client-spring-boot-starter</artifactId>
@@ -88,7 +84,6 @@
             <version>${protobuf.version}</version>
         </dependency>
 
-        <!-- Annotation required by generated gRPC Java code -->
         <dependency>
             <groupId>javax.annotation</groupId>
             <artifactId>javax.annotation-api</artifactId>
@@ -96,7 +91,7 @@
             <scope>provided</scope>
         </dependency>
 
-        <!-- SOAP client -->
+        <!-- SOAP client / M4 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web-services</artifactId>
@@ -107,7 +102,7 @@
             <artifactId>jaxb-runtime</artifactId>
         </dependency>
 
-        <!-- Resilience4j -->
+        <!-- Resilience4j / M4 -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-spring-boot3</artifactId>
@@ -119,7 +114,7 @@
             <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
 
-        <!-- Tests -->
+        <!-- Tests / M3 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -134,10 +129,8 @@
 
     </dependencies>
 
-    <!-- Build configuration -->
     <build>
 
-        <!-- OS detection for protoc -->
         <extensions>
             <extension>
                 <groupId>kr.motd.maven</groupId>
@@ -154,24 +147,16 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
 
-            <!-- gRPC / Protocol Buffers code generation -->
+            <!-- gRPC / Protocol Buffers -->
             <plugin>
                 <groupId>org.xolstice.maven.plugins</groupId>
                 <artifactId>protobuf-maven-plugin</artifactId>
                 <version>0.6.1</version>
-
                 <configuration>
-                    <protocArtifact>
-                        com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}
-                    </protocArtifact>
-
+                    <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
                     <pluginId>grpc-java</pluginId>
-
-                    <pluginArtifact>
-                        io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}
-                    </pluginArtifact>
+                    <pluginArtifact>io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}</pluginArtifact>
                 </configuration>
-
                 <executions>
                     <execution>
                         <goals>
@@ -182,12 +167,11 @@
                 </executions>
             </plugin>
 
-            <!-- SOAP / XSD code generation -->
+            <!-- SOAP / XSD -->
             <plugin>
                 <groupId>org.jvnet.jaxb</groupId>
                 <artifactId>jaxb-maven-plugin</artifactId>
                 <version>4.0.8</version>
-
                 <executions>
                     <execution>
                         <goals>
@@ -195,23 +179,13 @@
                         </goals>
                     </execution>
                 </executions>
-
                 <configuration>
-                    <schemaDirectory>
-                        ${project.basedir}/src/main/resources/xsd
-                    </schemaDirectory>
-
+                    <schemaDirectory>${project.basedir}/../contracts</schemaDirectory>
                     <schemaIncludes>
                         <include>hospital.xsd</include>
                     </schemaIncludes>
-
-                    <generateDirectory>
-                        ${project.build.directory}/generated-sources/jaxb
-                    </generateDirectory>
-
-                    <generatePackage>
-                        tn.bloodlink.donor.soap
-                    </generatePackage>
+                    <generateDirectory>${project.build.directory}/generated-sources/jaxb</generateDirectory>
+                    <generatePackage>tn.bloodlink.donor.soap</generatePackage>
                 </configuration>
             </plugin>
 
