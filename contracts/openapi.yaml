@@ -111,7 +111,7 @@ paths:
           content:
             '*/*':
               schema:
-                $ref: "#/components/schemas/PageDonorResponse"
+                $ref: "#/components/schemas/PagedModelDonorResponse"
     post:
       tags:
       - Donors
@@ -301,70 +301,27 @@ components:
           type: array
           items:
             type: string
-    PageDonorResponse:
+    PageMetadata:
       type: object
       properties:
+        size:
+          type: integer
+          format: int64
+        number:
+          type: integer
+          format: int64
         totalElements:
           type: integer
           format: int64
         totalPages:
           type: integer
-          format: int32
-        first:
-          type: boolean
-        pageable:
-          $ref: "#/components/schemas/PageableObject"
-        last:
-          type: boolean
-        size:
-          type: integer
-          format: int32
+          format: int64
+    PagedModelDonorResponse:
+      type: object
+      properties:
         content:
           type: array
           items:
             $ref: "#/components/schemas/DonorResponse"
-        number:
-          type: integer
-          format: int32
-        sort:
-          type: array
-          items:
-            $ref: "#/components/schemas/SortObject"
-        numberOfElements:
-          type: integer
-          format: int32
-        empty:
-          type: boolean
-    PageableObject:
-      type: object
-      properties:
-        paged:
-          type: boolean
-        pageNumber:
-          type: integer
-          format: int32
-        pageSize:
-          type: integer
-          format: int32
-        offset:
-          type: integer
-          format: int64
-        sort:
-          type: array
-          items:
-            $ref: "#/components/schemas/SortObject"
-        unpaged:
-          type: boolean
-    SortObject:
-      type: object
-      properties:
-        direction:
-          type: string
-        nullHandling:
-          type: string
-        ascending:
-          type: boolean
-        property:
-          type: string
-        ignoreCase:
-          type: boolean
+        page:
+          $ref: "#/components/schemas/PageMetadata"
