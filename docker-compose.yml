@@ -1,0 +1,121 @@
+
+services:
+  # ---------- BASES DE DONNEES ----------
+
+  donor-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DONOR_DB_NAME:-donor_db}
+      POSTGRES_USER: ${DONOR_DB_USER:-donor}
+      POSTGRES_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
+    volumes:
+      - donor-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DONOR_DB_USER:-donor} -d ${DONOR_DB_NAME:-donor_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  stock-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${STOCK_DB_NAME:-stock_db}
+      POSTGRES_USER: ${STOCK_DB_USER:-stock}
+      POSTGRES_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
+    volumes:
+      - stock-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${STOCK_DB_USER:-stock} -d ${STOCK_DB_NAME:-stock_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hospital-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${HOSPITAL_DB_NAME:-hospital_db}
+      POSTGRES_USER: ${HOSPITAL_DB_USER:-hospital}
+      POSTGRES_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
+    volumes:
+      - hospital-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${HOSPITAL_DB_USER:-hospital} -d ${HOSPITAL_DB_NAME:-hospital_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------- SERVICES ----------
+
+  donor-service:
+    build: ./donor-service
+    depends_on:
+      donor-db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://donor-db:5432/${DONOR_DB_NAME:-donor_db}
+      DB_USER: ${DONOR_DB_USER:-donor}
+      DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8081/actuator/health | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  stock-service:
+    build: ./stock-service
+    depends_on:
+      stock-db:
+        condition: service_healthy
+    environment:
+      HTTP_PORT: 8082
+      GRPC_PORT: 9090
+      DB_URL: jdbc:postgresql://stock-db:5432/${STOCK_DB_NAME:-stock_db}
+      DB_USER: ${STOCK_DB_USER:-stock}
+      DB_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8082/actuator/health | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  hospital-service:
+    build: ./hospital-service
+    depends_on:
+      hospital-db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8083
+      DB_URL: jdbc:postgresql://hospital-db:5432/${HOSPITAL_DB_NAME:-hospital_db}
+      DB_USER: ${HOSPITAL_DB_USER:-hospital}
+      DB_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8083/actuator/health | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api-gateway:
+    build: ./api-gateway
+    depends_on:
+      donor-service:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DONOR_SERVICE_URL: http://donor-service:8081
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/actuator/health | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  donor-db-data:
+  stock-db-data:
+  hospital-db-data:

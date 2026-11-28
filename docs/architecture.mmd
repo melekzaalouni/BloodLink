@@ -1,0 +1,26 @@
+flowchart TB
+    C["Client"]
+
+    subgraph REST["Communication REST"]
+        G["API Gateway<br/>HTTP : 8080"]
+        D["Donor Service<br/>REST : 8081"]
+        DB_D[("PostgreSQL<br/>donor_db")]
+        C -->|"HTTP"| G
+        G -->|"/api/v1/**"| D
+        D -->|"JPA"| DB_D
+    end
+
+    subgraph GRPC["Communication gRPC"]
+        S["Stock Service<br/>gRPC : 9090"]
+        DB_S[("PostgreSQL<br/>stock_db")]
+        C -->|"gRPC"| S
+        S -->|"JPA"| DB_S
+        S -.->|"Actuator HTTP : 8082"| H_S["Health check"]
+    end
+
+    subgraph SOAP["Communication SOAP"]
+        H["Hospital Service<br/>SOAP : 8083 /ws"]
+        DB_H[("PostgreSQL<br/>hospital_db")]
+        C -->|"SOAP / XML"| H
+        H -->|"JPA"| DB_H
+    end
