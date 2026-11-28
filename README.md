@@ -8,76 +8,105 @@ gRPC pour le stock, SOAP pour l'échange avec les hôpitaux. Tout est lancé par
 
 ## Architecture
 
-![Schéma d'architecture](docs/architecture.png)
-
-| Service | Protocole | Port(s) | Base de données | Rôle |
-|---|---|---|---|---|
-| api-gateway | HTTP | 8080 | - | Point d'entrée unique, redirige vers les services |
-| donor-service | REST / JSON | 8081 | donor_db (PostgreSQL) | Donneurs, rendez-vous, demandes de sang |
-| stock-service | gRPC | 9090 (actuator 8082) | stock_db (PostgreSQL) | Stock de sang |
-| hospital-service | SOAP | 8083 (`/ws`) | hospital_db (PostgreSQL) | Échanges avec les hôpitaux |
+| Service          | Protocole   | Port(s)              | Base de données          | Rôle                                              |
+| ---------------- | ----------- | -------------------- | ------------------------ | ------------------------------------------------- |
+| api-gateway      | HTTP        | 8080                 | -                        | Point d'entrée unique, redirige vers les services |
+| donor-service    | REST / JSON | 8081                 | donor_db (PostgreSQL)    | Donneurs, rendez-vous, demandes de sang           |
+| stock-service    | gRPC        | 9090 (actuator 8082) | stock_db (PostgreSQL)    | Stock de sang                                     |
+| hospital-service | SOAP        | 8083 (`/ws`)         | hospital_db (PostgreSQL) | Échanges avec les hôpitaux                        |
 
 Règle d'architecture : **une base de données par service**. Aucune clé étrangère ne traverse les bases
 (par exemple `external_ref` dans donor-service est un simple nombre, l'identifiant donné par l'hôpital).
 
-## Prérequis
-
-Docker et Docker Compose. Rien d'autre à installer pour lancer le projet.
-
 ## Lancer le projet
 
-```bash
-git clone https://github.com/melekzaalouni/BloodLink.git
-cd BloodLink
-cp .env.example .env
-docker compose up --build
-```
+### Prérequis
 
-Le premier démarrage télécharge les images et compile les services : comptez quelques minutes.
-Pour savoir que tout est prêt :
+Docker et Docker Compose uniquement (rien d'autre n'est nécessaire pour exécuter le projet).
+
+### Démarrage
 
 ```bash
-docker compose ps        # tous les services doivent être "running" / "healthy"
+cp .env.example .env            # première fois seulement ; mettre ses propres mots de passe
+docker compose up --build -d
+docker compose ps               # attendre que tous les services soient "healthy"
 ```
 
-Pour arrêter : `docker compose down` (ajoutez `-v` pour supprimer aussi les données des bases).
+Le premier build télécharge les dépendances et peut durer quelques minutes.
+
+### Arrêt
+
+```bash
+docker compose down             # arrête en gardant les données (volumes nommés)
+docker compose down -v          # arrête et efface aussi les données
+```
+
+### Tester stock-service (gRPC, port 9090)
+
+Avec `grpcurl` installé :
+
+```bash
+grpcurl -plaintext localhost:9090 list
+grpcurl -plaintext -d '{"blood_type":"O-"}' localhost:9090 bloodlink.stock.v1.StockService/GetStock
+grpcurl -plaintext -d '{"interval_seconds":1,"max_updates":2}' localhost:9090 bloodlink.stock.v1.StockService/StreamStockLevels
+grpcurl -plaintext -d '{"blood_type":"ZZ"}' localhost:9090 bloodlink.stock.v1.StockService/GetStock
+```
+
+Résultats attendus : `GetStock` sur `O-` renvoie 4 unités avec `"urgent": true` ; le flux affiche
+les 8 groupes deux fois ; `ZZ` donne `InvalidArgument`.
+
+Sans installer `grpcurl` (Windows, via Docker) :
+
+```powershell
+docker run --rm fullstorydev/grpcurl -plaintext host.docker.internal:9090 list
+'{"blood_type":"O-"}' | docker run --rm -i fullstorydev/grpcurl -plaintext -d '@' host.docker.internal:9090 bloodlink.stock.v1.StockService/GetStock
+```
+
+### Lancer les tests de stock-service
+
+```bash
+cd stock-service
+mvn test
+```
+
+Les tests utilisent une base H2 en mémoire : ni PostgreSQL ni Docker ne sont nécessaires.
 
 ## URLs utiles
 
-| Quoi | URL |
-|---|---|
-| Gateway | http://localhost:8080 |
-| Swagger UI (donor-service) | http://localhost:8081/swagger-ui.html |
-| Contrat OpenAPI (JSON) | http://localhost:8081/v3/api-docs |
-| Santé donor-service | http://localhost:8081/actuator/health |
-| Santé via la gateway | http://localhost:8080/actuator/health |
-| gRPC (stock-service) | localhost:9090 |
+| Quoi                         | URL                                    |
+| ---------------------------- | -------------------------------------- |
+| Gateway                      | http://localhost:8080                  |
+| Swagger UI (donor-service)   | http://localhost:8081/swagger-ui.html  |
+| Contrat OpenAPI (JSON)       | http://localhost:8081/v3/api-docs      |
+| Santé donor-service          | http://localhost:8081/actuator/health  |
+| Santé via la gateway         | http://localhost:8080/actuator/health  |
+| gRPC (stock-service)         | localhost:9090                         |
 | WSDL SOAP (hospital-service) | http://localhost:8083/ws/hospital.wsdl |
 
 ## donor-service (REST)
 
 ### Routes
 
-| Méthode | URI | Succès | Erreurs |
-|---|---|---|---|
-| POST | `/api/v1/donors` | 201 + `Location` | 400, 409 |
-| GET | `/api/v1/donors` | 200 (page de 20 par défaut) | - |
-| GET | `/api/v1/donors/{id}` | 200 | 404 |
-| PUT | `/api/v1/donors/{id}` | 200 | 400, 404, 409 |
-| DELETE | `/api/v1/donors/{id}` | 204 | 404 |
-| POST | `/api/v1/donors/{id}/appointments` | 201 + `Location` | 400, 404, 422 |
-| GET | `/api/v1/donors/{id}/appointments` | 200 | 404 |
+| Méthode | URI                                | Succès                      | Erreurs       |
+| ------- | ---------------------------------- | --------------------------- | ------------- |
+| POST    | `/api/v1/donors`                   | 201 + `Location`            | 400, 409      |
+| GET     | `/api/v1/donors`                   | 200 (page de 20 par défaut) | -             |
+| GET     | `/api/v1/donors/{id}`              | 200                         | 404           |
+| PUT     | `/api/v1/donors/{id}`              | 200                         | 400, 404, 409 |
+| DELETE  | `/api/v1/donors/{id}`              | 204                         | 404           |
+| POST    | `/api/v1/donors/{id}/appointments` | 201 + `Location`            | 400, 404, 422 |
+| GET     | `/api/v1/donors/{id}/appointments` | 200                         | 404           |
 
 Les URI utilisent des noms au pluriel et jamais de verbes : la ressource est dans l'URL, l'action est le verbe HTTP.
 Le préfixe `/api/v1` versionne l'API.
 
 ### Règles métier
 
-| Règle | Description | Résultat si violée |
-|---|---|---|
-| R1 | Groupe sanguin valide : A, B, AB ou O suivi de + ou - | 400 |
-| R2 | Adresse e-mail unique par donneur | 409 |
-| R3 | Au moins 56 jours entre deux dons (un premier don est toujours autorisé) | 422 |
+| Règle | Description                                                              | Résultat si violée |
+| ----- | ------------------------------------------------------------------------ | ------------------ |
+| R1    | Groupe sanguin valide : A, B, AB ou O suivi de + ou -                    | 400                |
+| R2    | Adresse e-mail unique par donneur                                        | 409                |
+| R3    | Au moins 56 jours entre deux dons (un premier don est toujours autorisé) | 422                |
 
 ### Format d'erreur
 
@@ -137,11 +166,11 @@ Variables d'environnement : `SERVER_PORT` (8081), `DB_URL` (`jdbc:postgresql://l
 
 ## Contrats
 
-| Fichier | Contenu |
-|---|---|
-| `contracts/openapi.yaml` | API REST de donor-service (généré depuis le code, à régénérer à chaque changement d'API) |
-| `contracts/stock.proto` | API gRPC de stock-service |
-| `contracts/hospital.xsd`, `contracts/hospital.wsdl` | Contrat SOAP de hospital-service |
+| Fichier                                             | Contenu                                                                                  |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `contracts/openapi.yaml`                            | API REST de donor-service (généré depuis le code, à régénérer à chaque changement d'API) |
+| `contracts/stock.proto`                             | API gRPC de stock-service                                                                |
+| `contracts/hospital.xsd`, `contracts/hospital.wsdl` | Contrat SOAP de hospital-service                                                         |
 
 Pour régénérer le contrat OpenAPI (donor-service démarré) :
 
@@ -164,9 +193,9 @@ donor-service : tests unitaires (règles R2 et R3, Mockito) et tests d'intégrat
 
 ## Équipe
 
-| Membre | Contribution |
-|---|---|
+| Membre                                   | Contribution                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Abdoul Wahab Mounahi Baguirbi (Membre 3) | donor-service (REST, CRUD, rendez-vous, règles R1-R3), contrat OpenAPI, README, rapport (parties 1, 2, 8, 9) |
-| Membre 1 | À COMPLÉTER (api-gateway) |
-| Membre 2 | À COMPLÉTER (docker-compose, stock-service) |
-| Membre 4 | À COMPLÉTER (hospital-service, orchestration des demandes de sang) |
+| Membre 1                                 | À COMPLÉTER (api-gateway)                                                                                    |
+| Membre 2                                 | À COMPLÉTER (docker-compose, stock-service)                                                                  |
+| Membre 4                                 | À COMPLÉTER (hospital-service, orchestration des demandes de sang)                                           |
