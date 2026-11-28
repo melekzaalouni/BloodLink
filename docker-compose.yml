@@ -67,7 +67,7 @@ services:
       DB_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     ports:
       - "9090:9090"
-      - "8082:8082"
+      
     networks:
       - bloodlink-net
     healthcheck:
@@ -112,8 +112,7 @@ services:
       DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
       STOCK_GRPC_ADDRESS: static://stock-service:9090
       HOSPITAL_URL: http://hospital-service:8083/ws
-    ports:
-      - "8081:8081"
+   
     networks:
       - bloodlink-net
     healthcheck:
