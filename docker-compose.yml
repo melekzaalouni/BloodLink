@@ -1,4 +1,6 @@
 
+name: bloodlink
+
 services:
   # ---------- BASES DE DONNEES ----------
 
@@ -10,6 +12,8 @@ services:
       POSTGRES_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
     volumes:
       - donor-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DONOR_DB_USER:-donor} -d ${DONOR_DB_NAME:-donor_db}"]
       interval: 5s
@@ -24,6 +28,8 @@ services:
       POSTGRES_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     volumes:
       - stock-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${STOCK_DB_USER:-stock} -d ${STOCK_DB_NAME:-stock_db}"]
       interval: 5s
@@ -38,6 +44,8 @@ services:
       POSTGRES_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
     volumes:
       - hospital-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${HOSPITAL_DB_USER:-hospital} -d ${HOSPITAL_DB_NAME:-hospital_db}"]
       interval: 5s
@@ -45,22 +53,6 @@ services:
       retries: 10
 
   # ---------- SERVICES ----------
-
-  donor-service:
-    build: ./donor-service
-    depends_on:
-      donor-db:
-        condition: service_healthy
-    environment:
-      SERVER_PORT: 8081
-      DB_URL: jdbc:postgresql://donor-db:5432/${DONOR_DB_NAME:-donor_db}
-      DB_USER: ${DONOR_DB_USER:-donor}
-      DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:8081/actuator/health | grep -q 'UP'"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
 
   stock-service:
     build: ./stock-service
@@ -75,11 +67,15 @@ services:
       DB_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     ports:
       - "9090:9090"
+      - "8082:8082"
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:8082/actuator/health | grep -q 'UP'"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 40s
 
   hospital-service:
     build: ./hospital-service
@@ -93,11 +89,39 @@ services:
       DB_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
     ports:
       - "8083:8083"
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:8083/actuator/health | grep -q 'UP'"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 40s
+
+  donor-service:
+    build: ./donor-service
+    depends_on:
+      donor-db:
+        condition: service_healthy
+      stock-service:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://donor-db:5432/${DONOR_DB_NAME:-donor_db}
+      DB_USER: ${DONOR_DB_USER:-donor}
+      DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
+      STOCK_GRPC_ADDRESS: static://stock-service:9090
+      HOSPITAL_URL: http://hospital-service:8083/ws
+    ports:
+      - "8081:8081"
+    networks:
+      - bloodlink-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
   api-gateway:
     build: ./api-gateway
@@ -109,11 +133,18 @@ services:
       DONOR_SERVICE_URL: http://donor-service:8081
     ports:
       - "8080:8080"
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://localhost:8080/actuator/health | grep -q 'UP'"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 40s
+
+networks:
+  bloodlink-net:
+    driver: bridge
 
 volumes:
   donor-db-data:
