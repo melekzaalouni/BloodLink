@@ -3,9 +3,7 @@ package tn.bloodlink.donor.client.grpc;
 
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
-
 import net.devh.boot.grpc.client.inject.GrpcClient;
-
 import org.springframework.stereotype.Component;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
@@ -19,7 +17,6 @@ import tn.bloodlink.stock.grpc.UpdateStockRequest;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 @Component
@@ -30,12 +27,8 @@ public class StockClient {
 
     // 1. Get stock information
     @Retry(name = "stockService")
-    @CircuitBreaker(
-            name = "stockService",
-            fallbackMethod = "getStockFallback"
-    )
-    public Optional<StockInfo> getStock(String bloodType) {
-
+    @CircuitBreaker(name = "stockService", fallbackMethod = "getStockFallback")
+    public StockInfo getStock(String bloodType) {
         GetStockRequest request = GetStockRequest.newBuilder()
                 .setBloodType(bloodType)
                 .build();
@@ -45,27 +38,22 @@ public class StockClient {
                     .withDeadlineAfter(2, TimeUnit.SECONDS)
                     .getStock(request);
 
-            return Optional.of(toStockInfo(response));
+            return toStockInfo(response);
 
         } catch (StatusRuntimeException exception) {
-
-            if (Status.fromThrowable(exception).getCode()
-                    == Status.Code.NOT_FOUND) {
-                return Optional.empty();
+            if (Status.fromThrowable(exception).getCode() == Status.Code.NOT_FOUND) {
+                return StockInfo.notFound(bloodType);
             }
-
             throw exception;
         }
     }
 
     // 2. Update stock
-    @Retry(name = "stockService")
     @CircuitBreaker(
             name = "stockService",
             fallbackMethod = "updateStockFallback"
     )
     public StockInfo updateStock(String bloodType, int delta) {
-
         UpdateStockRequest request = UpdateStockRequest.newBuilder()
                 .setBloodType(bloodType)
                 .setDelta(delta)
@@ -79,7 +67,6 @@ public class StockClient {
     }
 
     // 3. Receive stock levels using server streaming
-    @Retry(name = "stockService")
     @CircuitBreaker(
             name = "stockService",
             fallbackMethod = "streamStockLevelsFallback"
@@ -115,14 +102,8 @@ public class StockClient {
     }
 
     // 4. Fallback for getStock
-    private Optional<StockInfo> getStockFallback(
-            String bloodType,
-            Throwable exception) {
-
-        throw new IllegalStateException(
-                "Stock service is temporarily unavailable",
-                exception
-        );
+    private StockInfo getStockFallback(String bloodType, Throwable exception) {
+        return StockInfo.unknown(bloodType);
     }
 
     // 5. Fallback for updateStock
@@ -143,21 +124,17 @@ public class StockClient {
             int maxUpdates,
             Throwable exception) {
 
-        throw new IllegalStateException(
-                "Cannot retrieve stock levels: stock service is unavailable",
-                exception
-        );
+        return List.of();
     }
 
     // Convert generated gRPC response into our StockInfo DTO
     private StockInfo toStockInfo(StockLevel response) {
-
         return new StockInfo(
                 response.getBloodType(),
                 response.getUnits(),
-                response.getThreshold(),
                 response.getUrgent(),
-                response.getUpdatedAtEpoch()
+                true,
+                false
         );
     }
 }

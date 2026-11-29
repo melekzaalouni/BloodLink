@@ -1,0 +1,10 @@
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:hos="http://bloodlink.tn/hospital">
+   <soapenv:Header/>
+   <soapenv:Body>
+      <hos:RequestBloodUnitsRequest>
+         <hos:hospitalName>Hospital Test</hos:hospitalName>
+         <hos:bloodType>B-</hos:bloodType>
+         <hos:units>2</hos:units>
+      </hos:RequestBloodUnitsRequest>
+   </soapenv:Body>
+</soapenv:Envelope>

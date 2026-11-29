@@ -7,7 +7,6 @@ import org.springframework.ws.client.core.WebServiceTemplate;
 import org.springframework.ws.soap.client.SoapFaultClientException;
 
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.retry.annotation.Retry;
 
 import tn.bloodlink.donor.soap.CheckRequestStatusRequest;
 import tn.bloodlink.donor.soap.CheckRequestStatusResponse;
@@ -28,7 +27,6 @@ public class HospitalClient {
     }
 
     // 1. Send a blood request to the hospital
-    @Retry(name = "hospitalService")
     @CircuitBreaker(
             name = "hospitalService",
             fallbackMethod = "requestBloodUnitsFallback"
@@ -57,7 +55,6 @@ public class HospitalClient {
             );
 
         } catch (SoapFaultClientException exception) {
-
             return new HospitalResult(
                     0L,
                     "REJECTED",
@@ -68,7 +65,6 @@ public class HospitalClient {
 
     // 2. Check the status of an existing request
     public HospitalStatusResult checkRequestStatus(long requestId) {
-
         CheckRequestStatusRequest request =
                 new CheckRequestStatusRequest();
 
@@ -93,9 +89,7 @@ public class HospitalClient {
             int units,
             Throwable exception) {
 
-        return new HospitalResult(
-                0L,
-                "PENDING",
+        return HospitalResult.pending(
                 "Hospital service is temporarily unavailable"
         );
     }

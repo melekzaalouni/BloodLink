@@ -1,7 +1,4 @@
-
 package tn.bloodlink.donor.service;
-
-import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -13,6 +10,7 @@ import tn.bloodlink.donor.client.soap.HospitalClient;
 import tn.bloodlink.donor.client.soap.HospitalResult;
 import tn.bloodlink.donor.domain.BloodRequest;
 import tn.bloodlink.donor.dto.BloodRequestCreate;
+import tn.bloodlink.donor.dto.BloodRequestResponse;
 import tn.bloodlink.donor.exception.ConflictException;
 import tn.bloodlink.donor.repository.BloodRequestRepository;
 
@@ -32,52 +30,30 @@ public class BloodRequestService {
         this.hospitalClient = hospitalClient;
     }
 
-    public BloodRequest create(BloodRequestCreate request) {
-
-        boolean stockUnavailable = false;
+    public BloodRequestResponse create(BloodRequestCreate request) {
 
         // 1. Check stock through gRPC
-        Optional<StockInfo> stock;
+        StockInfo stock = stockClient.getStock(request.bloodType());
 
-        try {
-            stock = stockClient.getStock(request.bloodType());
-        } catch (RuntimeException exception) {
-            stock = Optional.empty();
-        }
-
-        if (stock.isPresent()) {
-            if (stock.get().units() < request.units()) {
-                throw new ConflictException("Insufficient blood stock");
-            }
-        } else {
-            stockUnavailable = true;
+        if (stock.found() && stock.units() < request.units()) {
+            throw new ConflictException("Insufficient blood stock");
         }
 
         // 2. Send the request through SOAP
-        HospitalResult hospitalResult;
-
-        try {
-            hospitalResult = hospitalClient.requestBloodUnits(
-                    request.hospitalName(),
-                    request.bloodType(),
-                    request.units()
-            );
-        } catch (RuntimeException exception) {
-            hospitalResult = new HospitalResult(
-                    0L,
-                    "PENDING",
-                    "Hospital service is temporarily unavailable"
-            );
-        }
+        HospitalResult hospitalResult = hospitalClient.requestBloodUnits(
+                request.hospitalName(),
+                request.bloodType(),
+                request.units()
+        );
 
         // 3. Determine the final status
         String status = hospitalResult.status();
 
-        if (stockUnavailable || "PENDING".equalsIgnoreCase(status)) {
+        if (stock.degraded() || hospitalResult.degraded()) {
             status = "PENDING_VERIFICATION";
         }
 
-        // 4. Save the request
+        // 4. Save the request in the donor database
         BloodRequest bloodRequest = new BloodRequest(
                 request.hospitalName(),
                 request.bloodType(),
@@ -89,7 +65,10 @@ public class BloodRequestService {
             bloodRequest.setExternalRef(hospitalResult.requestId());
         }
 
-        return repository.save(bloodRequest);
+        BloodRequest saved = repository.save(bloodRequest);
+
+        // 5. Return the response DTO
+        return BloodRequestResponse.of(saved, stock, hospitalResult);
     }
 
     public BloodRequest findById(Long id) {
