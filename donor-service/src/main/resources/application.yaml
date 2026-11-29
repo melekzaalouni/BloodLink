@@ -13,7 +13,42 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+grpc:
+  client:
+    stock-service:
+      address: ${STOCK_SERVICE_GRPC_ADDRESS:static://localhost:9090}
+      negotiationType: PLAINTEXT
+hospital:
+  service:
+    url: ${HOSPITAL_SOAP_URL:http://localhost:8083/ws}
+resilience4j:
+  circuitbreaker:
+    instances:
+      hospitalService:
+        slidingWindowSize: 5
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 2
+        automaticTransitionFromOpenToHalfOpenEnabled: true
 
+      stockService:
+        slidingWindowSize: 5
+        minimumNumberOfCalls: 3
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 2
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+
+  retry:
+    instances:
+      hospitalService:
+        maxAttempts: 3
+        waitDuration: 500ms
+
+      stockService:
+        maxAttempts: 3
+        waitDuration: 500ms
 management:
   endpoints:
     web:
