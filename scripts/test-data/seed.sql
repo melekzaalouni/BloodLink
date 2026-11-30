@@ -58,3 +58,19 @@ SELECT v.h, v.b, v.u, 'PENDING', CURRENT_TIMESTAMP FROM (VALUES
  ('Hôpital TEST Tunis','B+',3),('Hôpital TEST Sfax','AB+',1)
 ) AS v(h, b, u)
 WHERE NOT EXISTS (SELECT 1 FROM blood_requests r WHERE r.hospital_name = v.h AND r.blood_type = v.b);
+
+-- 4) Demandes de compte en attente (table account_requests) : visibles dans l'espace administrateur ----
+INSERT INTO account_requests (kind, institution_name, city, contact_name, email, proof_number, status, created_at)
+SELECT v.k, v.n, v.c, v.p, v.e, v.r, 'PENDING', CURRENT_TIMESTAMP FROM (VALUES
+ ('HOSPITAL','Hôpital TEST Gabès','Gabès','Responsable TEST Gabès','demande.gabes@test.bloodlink.tn','TEST-RNE-0001'),
+ ('BANK','Banque de sang TEST Gafsa','Gafsa','Responsable TEST Gafsa','demande.gafsa@test.bloodlink.tn','TEST-RNE-0002')
+) AS v(k, n, c, p, e, r)
+WHERE NOT EXISTS (SELECT 1 FROM account_requests a WHERE a.email = v.e);
+
+-- 5) Un docteur invite par l'hopital H-T01 (table staff_members) : connexion avec le role Hopital, code H-T01-S1 ----
+INSERT INTO staff_members (role, place_code, code, full_name, email, created_at)
+SELECT 'HOSPITAL', 'H-T01', 'H-T01-S1', 'Docteur TEST Sousse', 'docteur.sousse@test.bloodlink.tn', CURRENT_TIMESTAMP
+WHERE NOT EXISTS (SELECT 1 FROM staff_members s WHERE s.code = 'H-T01-S1');
+INSERT INTO credentials (role, code, password_hash)
+SELECT 'HOSPITAL', 'H-T01-S1', '120000:7QmNIBw3QKGhVLmzU0xlXQ==:A31ZKL1R8RPwN5F3XDDOt+4jxoumZrK0b6DdLXGR3/I='
+WHERE NOT EXISTS (SELECT 1 FROM credentials c WHERE c.role = 'HOSPITAL' AND c.code = 'H-T01-S1');
