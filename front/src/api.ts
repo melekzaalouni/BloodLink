@@ -210,7 +210,7 @@ export async function saveProfile(a: Account, v: Profile): Promise<{ ok: boolean
         const r = await acc('PUT', '/api/v1/access/me', { name: v.name, email: v.email, phone: v.phone, city: v.city });
         if (r.status === 200) return { ok: true, fields: {}, acct: toAccount(r.body) };
         const f: Record<string, string> = {}; const msg = String(r.body?.message || '').toLowerCase();
-        if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
+        if (r.status === 403) f.email = 'staff'; else if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
         return { ok: false, fields: f };
     }
     await wait(250); const f: Record<string, string> = {};
@@ -255,3 +255,33 @@ export async function bookedSlots(bankName: string, donorId: number): Promise<{ 
     await wait(120);
     return db.appts.filter(a => a.status === 'BOOKED' && a.bankName === bankName).map(a => ({ at: a.scheduledAt, mine: a.donorId === donorId }));
 }
+
+/* ---------- Demandes de compte, espace administrateur, équipe (mode réel) ---------- */
+const ATOK = 'bl.admin';
+const atok = () => { try { return sessionStorage.getItem(ATOK) || ''; } catch { return ''; } };
+export const adminLoggedIn = () => atok() !== '';
+export const adminLogout = () => { try { sessionStorage.removeItem(ATOK); } catch { /* rien */ } };
+async function adm(method: string, path: string, body?: any): Promise<{ status: number; body?: any }> {
+    if (!isLive) return { status: 0 };
+    try {
+        const h: Record<string, string> = {}; if (body !== undefined) h['Content-Type'] = 'application/json'; if (atok()) h['Authorization'] = 'Bearer ' + atok();
+        const r = await fetch(apiBase + path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+        let b: any; try { b = await r.json(); } catch { /* pas de corps */ }
+        return { status: r.status, body: b };
+    } catch { return { status: 0 }; }
+}
+export type AccountReq = { id: number; kind: 'HOSPITAL' | 'BANK'; institutionName: string; city: string; contactName: string; email: string; proofNumber: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; note?: string; placeCode?: string; createdAt: string };
+export type Granted = { code: string; initialPassword: string; email: string };
+export type StaffRow = { code: string; name: string; email: string };
+export const requestAccount = (f: { kind: string; institutionName: string; city: string; contactName: string; email: string; proofNumber: string }) => acc('POST', '/api/v1/access/requests', f);
+export async function adminLogin(password: string): Promise<number> {
+    const r = await adm('POST', '/api/v1/access/admin/login', { password });
+    if (r.status === 200 && r.body?.token) { try { sessionStorage.setItem(ATOK, r.body.token); } catch { /* rien */ } }
+    return r.status;
+}
+export const adminList = () => adm('GET', '/api/v1/admin/requests');
+export const adminApprove = (id: number) => adm('POST', `/api/v1/admin/requests/${id}/approve`, {});
+export const adminReject = (id: number, note: string) => adm('POST', `/api/v1/admin/requests/${id}/reject`, { note });
+export const teamList = () => acc('GET', '/api/v1/staff');
+export const teamInvite = (name: string, email: string) => acc('POST', '/api/v1/staff', { name, email });
+export const teamRevoke = (code: string) => acc('DELETE', '/api/v1/staff/' + encodeURIComponent(code));
