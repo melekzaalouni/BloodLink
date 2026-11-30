@@ -1,0 +1,69 @@
+package tn.bloodlink.donor.access;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import tn.bloodlink.donor.domain.Donor;
+
+/**
+ * The logged-in user reads and edits their own details (any role).
+ * Donor: name, e-mail, phone, city. Hospital and bank: e-mail and city (the name comes from the register).
+ * Nothing here can delete or create anyone.
+ */
+@RestController
+@RequestMapping("/api/v1/access/me")
+public class MeController {
+    public record Me(String role, String code, String name, String email, String phone, String city, Long donorId) { }
+    public record MeUpdate(String name, String email, String phone, String city) { }
+
+    private final AccountService accounts;
+    private final DonorProfileRepository profiles;
+    private final DonorLookupRepository donors;
+    private final PlaceRepository places;
+
+    public MeController(AccountService accounts, DonorProfileRepository profiles, DonorLookupRepository donors, PlaceRepository places) {
+        this.accounts = accounts; this.profiles = profiles; this.donors = donors; this.places = places;
+    }
+
+    @GetMapping
+    public Me get(@RequestAttribute("access.claims") AccessToken.Claims who) {
+        AccountService.Identity i = accounts.find(who.role(), who.code()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+        String phone = "";
+        Long donorId = null;
+        if ("DONOR".equals(who.role())) {
+            donorId = profiles.findByCodeIgnoreCase(who.code()).map(DonorProfile::getDonorId).orElse(null);
+            phone = profiles.findByCodeIgnoreCase(who.code()).flatMap(p -> donors.findById(p.getDonorId())).map(Donor::getPhone).orElse("");
+        }
+        return new Me(i.role(), i.code(), i.name(), i.email(), phone == null ? "" : phone, i.city(), donorId);
+    }
+
+    @PutMapping
+    public Me update(@RequestAttribute("access.claims") AccessToken.Claims who, @RequestBody MeUpdate u) {
+        if (u == null || u.email() == null || !u.email().matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email is not valid");
+        double[] xy = u.city() == null ? null : TunisianCities.find(u.city()).orElse(null);
+        if (xy == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown city");
+        if ("DONOR".equals(who.role())) {
+            DonorProfile p = profiles.findByCodeIgnoreCase(who.code()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile not found"));
+            Donor d = donors.findById(p.getDonorId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Donor not found"));
+            if (u.name() == null || u.name().isBlank() || u.name().length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required (120 characters at most)");
+            if (u.phone() != null && !u.phone().isBlank() && !u.phone().matches("^\\+?[0-9]{8,15}$")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "phone must contain 8 to 15 digits, optional leading +");
+            donors.findByEmailIgnoreCase(u.email()).filter(o -> !o.getId().equals(d.getId())).ifPresent(o -> { throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already used"); });
+            d.setFullName(u.name().trim()); d.setEmail(u.email().trim()); d.setPhone(u.phone() == null || u.phone().isBlank() ? null : u.phone());
+            donors.save(d);
+            p.moveTo(u.city(), xy[0], xy[1]);
+            profiles.save(p);
+        } else {
+            Place pl = places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(who.role()), who.code()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+            pl.update(u.email().trim(), u.city(), xy[0], xy[1]);
+            places.save(pl);
+        }
+        return get(who);
+    }
+}

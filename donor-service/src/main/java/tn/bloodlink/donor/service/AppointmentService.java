@@ -2,11 +2,14 @@ package tn.bloodlink.donor.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tn.bloodlink.donor.access.AppointmentLookupRepository;
 import tn.bloodlink.donor.domain.Appointment;
+import tn.bloodlink.donor.domain.AppointmentStatus;
 import tn.bloodlink.donor.domain.Donor;
 import tn.bloodlink.donor.dto.AppointmentRequest;
 import tn.bloodlink.donor.dto.AppointmentResponse;
 import tn.bloodlink.donor.exception.BusinessRuleException;
+import tn.bloodlink.donor.exception.ConflictException;
 import tn.bloodlink.donor.repository.AppointmentRepository;
 
 import java.time.LocalDate;
@@ -21,16 +24,23 @@ public class AppointmentService {
 
     private final AppointmentRepository appointments;
     private final DonorService donorService;
+    private final AppointmentLookupRepository slots;
 
-    public AppointmentService(AppointmentRepository appointments, DonorService donorService) {
+    public AppointmentService(AppointmentRepository appointments, DonorService donorService, AppointmentLookupRepository slots) {
         this.appointments = appointments;
         this.donorService = donorService;
+        this.slots = slots;
     }
 
     @Transactional
     public AppointmentResponse book(Long donorId, AppointmentRequest req) {
         Donor donor = donorService.find(donorId); // 404 si inconnu
         checkEligibility(donor.getLastDonation(), req.scheduledAt().toLocalDate());
+        // Créneau déjà pris dans ce centre : refus côté serveur (409), pas seulement dans le site.
+        if (!slots.findByBankNameAndStatusAndScheduledAtBetween(
+                req.bankName(), AppointmentStatus.BOOKED, req.scheduledAt(), req.scheduledAt()).isEmpty()) {
+            throw new ConflictException("This time slot is already booked at this blood bank");
+        }
         Appointment a = new Appointment(donorId, req.bankName(), req.scheduledAt());
         return AppointmentResponse.from(appointments.save(a));
     }

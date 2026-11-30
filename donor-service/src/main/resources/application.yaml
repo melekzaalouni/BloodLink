@@ -1,4 +1,3 @@
-
 server:
   port: ${SERVER_PORT:8081}
 
@@ -13,6 +12,55 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+
+grpc:
+  client:
+    stock-service:
+      address: ${STOCK_SERVICE_GRPC_ADDRESS:static://localhost:9090}
+      negotiationType: PLAINTEXT
+
+hospital:
+  service:
+    url: ${HOSPITAL_SOAP_URL:http://localhost:8083/ws}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      hospitalService:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        registerHealthIndicator: true
+        recordExceptions:
+          - org.springframework.ws.client.WebServiceIOException
+          - org.springframework.ws.client.WebServiceTransportException
+          - java.io.IOException
+
+      stockService:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        registerHealthIndicator: true
+        recordExceptions:
+          - io.grpc.StatusRuntimeException
+
+  retry:
+    instances:
+      stockService:
+        maxAttempts: 2
+        waitDuration: 300ms
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        retryExceptions:
+          - io.grpc.StatusRuntimeException
 
 management:
   endpoints:
