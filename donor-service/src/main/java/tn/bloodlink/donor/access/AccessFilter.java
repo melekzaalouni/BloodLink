@@ -26,6 +26,8 @@ public class AccessFilter extends OncePerRequestFilter {
             "/api/v1/directory/banks", Set.of("DONOR", "HOSPITAL", "BANK"),
             "/api/v1/open-requests", Set.of("DONOR"),
             "/api/v1/slots", Set.of("DONOR"),
+            "/api/v1/admin/", Set.of("ADMIN"),
+            "/api/v1/staff", Set.of("HOSPITAL", "BANK"),
             "/api/v1/access/me", Set.of("DONOR", "HOSPITAL", "BANK"),
             "/api/v1/access/password/change", Set.of("DONOR", "HOSPITAL", "BANK"));
 
