@@ -1,6 +1,7 @@
 package tn.bloodlink.donor.access;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -20,8 +21,10 @@ public class DirectoryController {
     private final DonorProfileRepository profiles;
     private final PlaceRepository places;
 
-    public DirectoryController(DonorLookupRepository donors, DonorProfileRepository profiles, PlaceRepository places) {
-        this.donors = donors; this.profiles = profiles; this.places = places;
+    private final AccountService accounts;
+
+    public DirectoryController(DonorLookupRepository donors, DonorProfileRepository profiles, PlaceRepository places, AccountService accounts) {
+        this.donors = donors; this.profiles = profiles; this.places = places; this.accounts = accounts;
     }
 
     /** No e-mail or phone is returned. */
@@ -48,7 +51,9 @@ public class DirectoryController {
     private String regionOf(AccessToken.Claims who) {
         Place.Kind k = "HOSPITAL".equals(who.role()) ? Place.Kind.HOSPITAL : "BANK".equals(who.role()) ? Place.Kind.BANK : null;
         if (k == null) return null;
-        return places.findByKindAndCodeIgnoreCase(k, who.code()).map(Place::getCity).orElse("");
+        Optional<Place> p = places.findByKindAndCodeIgnoreCase(k, who.code());
+        if (p.isPresent()) return p.get().getCity();
+        return accounts.find(who.role(), who.code()).map(AccountService.Identity::city).orElse(""); // staff: city of their institution
     }
 
     private List<PlaceView> view(Place.Kind k, String region) {
