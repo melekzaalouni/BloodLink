@@ -113,6 +113,62 @@ bash postman/scenarios.sh
 - `contracts/stock.proto` : contrat gRPC.
 - `contracts/hospital.wsdl` et `contracts/hospital.xsd` : contrat SOAP.
 
+## Site web (front)
+
+Le site est dans `front/` (code source React/Vite) et son build prêt à publier est dans `docs/` (copie de `front/docs/`). Il existe en français, anglais et arabe, avec 3 thèmes. Il ne contient aucune donnée d'exemple : aucun faux compte, rendez-vous ou demande. Carte : tuiles OpenStreetMap (internet requis), sinon contour simple.
+
+Voir aussi `front/README.md`.
+
+### Publier avec GitHub Pages
+
+1. Le dépôt doit être public (un site Pages gratuit l'exige).
+2. GitHub > Settings > Pages > Deploy from a branch > branche `main`, dossier `/docs`.
+3. Le site est servi à `https://melekzaalouni.github.io/BloodLink/`.
+
+Le dossier `docs/` contient aussi les documents du projet (architecture, rapport) à côté du site construit. `docs/.nojekyll` évite le traitement Jekyll.
+
+### Relier le site au backend
+
+Le site a besoin de l'adresse PUBLIQUE (https) du backend. Modifier `front/public/config.js` ET `docs/config.js` (et `front/docs/config.js`) :
+
+```js
+window.BLOODLINK_API = "https://adresse-du-serveur";
+```
+
+Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site Pages ne peut pas joindre un serveur sur un ordinateur local (localhost) pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
+
+### Développer le site
+
+```bash
+cd front
+npm install
+npm run dev
+```
+
+`npm run build` puis copier `dist/` dans `docs/` pour mettre à jour le site publié.
+
+## Ajouts du backend (module `access`)
+
+Ces ajouts sont sur la branche `bloodlink-backend-additions` (base `feature/donor-integration`). Ils ne sont PAS encore fusionnés dans `main`. Ils ont été compilés avec Java 17 et Maven : 22 tests passent (les 21 existants plus `AccessFlowIT`), pas re-testés après l'envoi sur GitHub. Le détail est dans `README-access-module.md` de cette branche.
+
+- **Connexion et mots de passe** : `POST /api/v1/access/login` (rôle, code, e-mail, mot de passe) rend un jeton. Un donneur crée son profil avec une ville et un mot de passe de 8 caractères au moins (`POST /access/donor-profiles`). Changement de mot de passe (`/access/password/change`) et mot de passe oublié (`/access/password/forgot`).
+- **Profil** : `GET/PUT /access/me` (nom, e-mail, téléphone, ville).
+- **Annuaire par région** (région = ville) : un hôpital ou une banque ne voit que les donneurs de sa ville (`/directory/donors`). Les banques de Tunisie sont visibles par tous les rôles (`/directory/banks`). La liste des hôpitaux est réservée aux banques (`/directory/hospitals`, 403 pour un hôpital).
+- **Demandes ouvertes** : `GET /open-requests` donne au donneur les demandes que son groupe sanguin peut couvrir, avec la ville de l'hôpital.
+- **Créneaux** : `GET /slots?bank=...` donne les créneaux déjà pris, sans identité.
+- **Refus du double rendez-vous** : réserver un créneau déjà pris renvoie une erreur 409 (modification de `AppointmentService.java`).
+- **E-mail optionnel** : `SmtpMailPort`, actif seulement si `SPRING_MAIL_HOST` est défini (dépendance `spring-boot-starter-mail` dans `donor-service/pom.xml`). Sans lui, rien n'est envoyé (journal seulement).
+- **Import CSV des lieux** : `BLOODLINK_PLACES_FILE` pointe vers un CSV (modèle `places-template.csv`) avec les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (mots de passe initiaux).
+- **CORS** : `BLOODLINK_ALLOWED_ORIGINS` (adresse du site, sans `/` final). Vide = aucun site externe autorisé.
+- **Jetons** : `BLOODLINK_ACCESS_SECRET` (secret long et aléatoire). Sans lui, un secret aléatoire est créé à chaque démarrage.
+- **Tests** : `AccessFlowIT` couvre inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), changement et oubli de mot de passe, CORS.
+
+### Limites connues
+
+- Le stock passe par gRPC et n'a pas de route REST : en mode serveur, le site n'affiche pas le stock des banques.
+- Aucune donnée d'exemple n'est chargée : les hôpitaux et banques viennent du CSV, les donneurs, rendez-vous et demandes de l'usage réel.
+- Le site branché sur le backend réel en marche, les écrans hôpital et banque en mode serveur, le profil et les mots de passe en mode serveur n'ont pas encore été testés de bout en bout.
+
 ## Équipe
 
 Les contributions de chaque membre sont présentées dans le projet et sa documentation.
