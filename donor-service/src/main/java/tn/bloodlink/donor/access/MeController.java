@@ -60,7 +60,7 @@ public class MeController {
             p.moveTo(u.city(), xy[0], xy[1]);
             profiles.save(p);
         } else {
-            Place pl = places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(who.role()), who.code()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+            Place pl = places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(who.role()), who.code()).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the institution account can change these details"));
             pl.update(u.email().trim(), u.city(), xy[0], xy[1]);
             places.save(pl);
         }
