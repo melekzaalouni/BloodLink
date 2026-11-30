@@ -169,6 +169,10 @@ Ces ajouts sont maintenant sur `main` (dossier `donor-service/src/main/java/tn/b
 - Aucune donnée d'exemple n'est chargée : les hôpitaux et banques viennent du CSV, les donneurs, rendez-vous et demandes de l'usage réel.
 - Le site branché sur le backend réel en marche, les écrans hôpital et banque en mode serveur, le profil et les mots de passe en mode serveur n'ont pas encore été testés de bout en bout.
 
+## Données de test (SQL)
+
+Des scripts SQL de données de test (`seed.sql`) et de nettoyage (`wipe.sql`) sont dans `scripts/test-data/`. Mode d'emploi : [scripts/test-data/README-test.md](scripts/test-data/README-test.md).
+
 ## Équipe
 
 Les contributions de chaque membre sont présentées dans le projet et sa documentation.
