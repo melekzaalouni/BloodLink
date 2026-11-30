@@ -5,7 +5,7 @@ Le dossier `docs/` contient le site déjà construit (prêt pour GitHub Pages).
 
 ## Relier le site au serveur
 1. Déployer le backend (voir README du dossier bloodlink-backend-additions) à une adresse PUBLIQUE (https).
-   Sur le serveur, définir BLOODLINK_ALLOWED_ORIGINS=https://melekzaalouni.github.io
+   Sur le serveur, définir BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io
 2. Modifier `public/config.js` ET `docs/config.js` : window.BLOODLINK_API = "https://adresse-du-serveur";
 Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne.
 Un site GitHub Pages ne peut pas joindre un serveur sur ton ordinateur (localhost) pour les autres visiteurs.
