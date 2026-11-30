@@ -1,0 +1,58 @@
+package tn.bloodlink.donor.access;
+
+import java.util.List;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import tn.bloodlink.donor.domain.Donor;
+
+/** Read-only lists for hospitals and blood banks (role check in AccessFilter). No POST/PUT/DELETE here. */
+@RestController
+@RequestMapping("/api/v1/directory")
+public class DirectoryController {
+    public record DonorView(String fullName, String bloodType, String city, java.time.LocalDate lastDonation) { }
+    public record PlaceView(String code, String name, String city) { }
+
+    private final DonorLookupRepository donors;
+    private final DonorProfileRepository profiles;
+    private final PlaceRepository places;
+
+    public DirectoryController(DonorLookupRepository donors, DonorProfileRepository profiles, PlaceRepository places) {
+        this.donors = donors; this.profiles = profiles; this.places = places;
+    }
+
+    /** No e-mail or phone is returned. */
+    /** A hospital or a blood bank sees only the donors of its own city/region. */
+    @GetMapping("/donors")
+    public List<DonorView> donors(@RequestAttribute("access.claims") AccessToken.Claims who) {
+        String region = regionOf(who);
+        return donors.findAll().stream().map((Donor d) -> new DonorView(d.getFullName(), d.getBloodType(),
+                profiles.findByDonorId(d.getId()).map(DonorProfile::getCity).orElse(null), d.getLastDonation()))
+                .filter(v -> region == null || region.equalsIgnoreCase(v.city())).toList();
+    }
+
+    /** Hospitals list: blood banks only (a hospital does not get this list). */
+    @GetMapping("/hospitals")
+    public List<PlaceView> hospitals(@RequestAttribute("access.claims") AccessToken.Claims who) {
+        if ("HOSPITAL".equals(who.role())) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Not available to hospitals");
+        return view(Place.Kind.HOSPITAL, null);
+    }
+
+    /** Everybody who may read the directory sees ALL blood banks of Tunisia. */
+    @GetMapping("/banks")
+    public List<PlaceView> banks(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.BANK, null); }
+
+    private String regionOf(AccessToken.Claims who) {
+        Place.Kind k = "HOSPITAL".equals(who.role()) ? Place.Kind.HOSPITAL : "BANK".equals(who.role()) ? Place.Kind.BANK : null;
+        if (k == null) return null;
+        return places.findByKindAndCodeIgnoreCase(k, who.code()).map(Place::getCity).orElse("");
+    }
+
+    private List<PlaceView> view(Place.Kind k, String region) {
+        return places.findByKindOrderByName(k).stream().filter(p -> region == null || region.equalsIgnoreCase(p.getCity()))
+                .map(p -> new PlaceView(p.getCode(), p.getName(), p.getCity())).toList();
+    }
+}

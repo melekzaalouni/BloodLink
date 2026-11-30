@@ -1,0 +1,7 @@
+kind;code;name;city;email;initialPassword
+# Une ligne par hôpital (HOSPITAL) ou banque de sang (BANK). Les lignes qui commencent par # sont ignorées.
+# city : Tunis, Sousse, Monastir, Mahdia, Sfax, Kairouan, Nabeul, Bizerte, Gabès ou Gafsa (voir TunisianCities.java).
+# email : l'e-mail du médecin (hôpital) ou du responsable (banque) : il sert à se connecter.
+# initialPassword : 8 caractères au moins ; la personne le change après sa première connexion.
+# Exemple de forme (à remplacer par tes vraies données, NE PAS laisser cette ligne) :
+# HOSPITAL;H-0001;Nom officiel de l'hôpital;Sousse;medecin@exemple.tn;MotDePasseInitial1
