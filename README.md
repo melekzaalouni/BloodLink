@@ -149,7 +149,7 @@ npm run dev
 
 ## Ajouts du backend (module `access`)
 
-Ces ajouts sont sur la branche `bloodlink-backend-additions` (base `feature/donor-integration`). Ils ne sont PAS encore fusionnés dans `main`. Ils ont été compilés avec Java 17 et Maven : 22 tests passent (les 21 existants plus `AccessFlowIT`), pas re-testés après l'envoi sur GitHub. Le détail est dans `README-access-module.md` de cette branche.
+Ces ajouts sont maintenant sur `main` (dossier `donor-service/src/main/java/tn/bloodlink/donor/access/`, test `AccessFlowIT`, `places-template.csv`, `README-access-module.md`). Ils ont été compilés avec Java 17 et Maven directement sur le contenu de `main` : 22 tests passent (les 21 existants plus `AccessFlowIT`). Le détail est dans `README-access-module.md`.
 
 - **Connexion et mots de passe** : `POST /api/v1/access/login` (rôle, code, e-mail, mot de passe) rend un jeton. Un donneur crée son profil avec une ville et un mot de passe de 8 caractères au moins (`POST /access/donor-profiles`). Changement de mot de passe (`/access/password/change`) et mot de passe oublié (`/access/password/forgot`).
 - **Profil** : `GET/PUT /access/me` (nom, e-mail, téléphone, ville).
@@ -161,7 +161,7 @@ Ces ajouts sont sur la branche `bloodlink-backend-additions` (base `feature/dono
 - **Import CSV des lieux** : `BLOODLINK_PLACES_FILE` pointe vers un CSV (modèle `places-template.csv`) avec les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (mots de passe initiaux).
 - **CORS** : `BLOODLINK_ALLOWED_ORIGINS` (adresse du site, sans `/` final). Vide = aucun site externe autorisé.
 - **Jetons** : `BLOODLINK_ACCESS_SECRET` (secret long et aléatoire). Sans lui, un secret aléatoire est créé à chaque démarrage.
-- **Tests** : `AccessFlowIT` couvre inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), changement et oubli de mot de passe, CORS.
+- **Tests** : `AccessFlowIT` (lancer avec `mvn test` dans `donor-service`) couvre inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), changement et oubli de mot de passe, CORS.
 
 ### Limites connues
 
