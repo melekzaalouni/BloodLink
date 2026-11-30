@@ -135,7 +135,7 @@ Le site a besoin de l'adresse PUBLIQUE (https) du backend. Modifier `front/publi
 window.BLOODLINK_API = "https://adresse-du-serveur";
 ```
 
-Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site Pages ne peut pas joindre un serveur sur un ordinateur local (localhost) pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
+Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site Pages ne peut pas joindre un serveur sur un ordinateur local (localhost) pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
 
 ### Développer le site
 
@@ -158,10 +158,19 @@ Ces ajouts sont maintenant sur `main` (dossier `donor-service/src/main/java/tn/b
 - **Créneaux** : `GET /slots?bank=...` donne les créneaux déjà pris, sans identité.
 - **Refus du double rendez-vous** : réserver un créneau déjà pris renvoie une erreur 409 (modification de `AppointmentService.java`).
 - **E-mail optionnel** : `SmtpMailPort`, actif seulement si `SPRING_MAIL_HOST` est défini (dépendance `spring-boot-starter-mail` dans `donor-service/pom.xml`). Sans lui, rien n'est envoyé (journal seulement).
-- **Import CSV des lieux** : `BLOODLINK_PLACES_FILE` pointe vers un CSV (modèle `places-template.csv`) avec les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (mots de passe initiaux).
-- **CORS** : `BLOODLINK_ALLOWED_ORIGINS` (adresse du site, sans `/` final). Vide = aucun site externe autorisé.
+- **Import CSV des lieux** : `BLOODLINK_ACCESS_PLACES_FILE` pointe vers un CSV (modèle `places-template.csv`) avec les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (mots de passe initiaux).
+- **CORS** : `BLOODLINK_ACCESS_ALLOWED_ORIGINS` (adresse du site, sans `/` final). Vide = aucun site externe autorisé.
 - **Jetons** : `BLOODLINK_ACCESS_SECRET` (secret long et aléatoire). Sans lui, un secret aléatoire est créé à chaque démarrage.
 - **Tests** : `AccessFlowIT` (lancer avec `mvn test` dans `donor-service`) couvre inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), changement et oubli de mot de passe, CORS.
+
+### Vérification des comptes d'établissement
+
+- **Demande de compte** (publique) : un hôpital ou une banque de sang remplit un formulaire (nom de l'établissement, ville, nom du responsable, e-mail professionnel, numéro d'agrément ou d'inscription). La demande est « en attente » : elle ne donne accès à aucune donnée (`POST /api/v1/access/requests`).
+- **Administrateur** : un seul administrateur, protégé par la variable `BLOODLINK_ACCESS_ADMIN_PASSWORD` (8 caractères au moins). Sans elle, l'espace administrateur est désactivé. Cinq mots de passe faux bloquent la connexion une minute. Sur le site : lien « Administration » en bas de page (`#/admin`). L'administrateur valide ou refuse chaque demande. À la validation, le compte de l'établissement est créé (code `H-2001`, `B-2001`, ...) avec un mot de passe provisoire, affiché une seule fois à l'administrateur (et envoyé par e-mail si un serveur d'e-mail est configuré).
+- **Équipe de l'établissement** : le compte de l'établissement invite ses docteurs et collaborateurs (onglet « Mon équipe », `/api/v1/staff`). Une personne n'existe que si un établissement validé l'a invitée. Elle se connecte avec le même rôle, son propre code (ex. `H-2001-S1`), son e-mail et son mot de passe provisoire. Elle voit les mêmes données que son établissement (donneurs de sa ville), ne peut inviter personne et ne peut pas modifier les informations de l'établissement. L'établissement peut retirer un accès.
+- **Comptes fixes et CSV** : les comptes créés par import CSV continuent de fonctionner comme avant.
+- **Test** : `AccountVerificationIT` couvre la demande, les refus, la validation, la connexion de l'établissement, l'invitation, les droits du collaborateur et le retrait d'accès.
+- **Limites** : le numéro d'agrément est vérifié par l'administrateur, pas par le programme. Pas de captcha sur le formulaire public (200 demandes en attente au maximum). Le mot de passe provisoire n'est pas imposé au changement.
 
 ### Limites connues
 
