@@ -15,8 +15,10 @@ public class AccountService {
     private final DonorProfileRepository profiles;
     private final DonorLookupRepository donors;
 
-    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors) {
-        this.places = places; this.profiles = profiles; this.donors = donors;
+    private final StaffMemberRepository staff;
+
+    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors, StaffMemberRepository staff) {
+        this.places = places; this.profiles = profiles; this.donors = donors; this.staff = staff;
     }
 
     /** Empty when the code does not exist or the e-mail does not match. */
@@ -33,8 +35,14 @@ public class AccountService {
             }
             case "HOSPITAL":
             case "BANK":
-                return places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(role), code)
+            {
+                Optional<Identity> inst = places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(role), code)
                         .map(p -> new Identity(role, p.getCode(), p.getName(), p.getContactEmail(), p.getCity()));
+                if (inst.isPresent()) return inst;
+                // staff invited by a validated institution: same institution name and city, own e-mail
+                return staff.findByRoleAndCodeIgnoreCase(role, code).flatMap(s -> places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(role), s.getPlaceCode())
+                        .map(p -> new Identity(role, s.getCode(), p.getName(), s.getEmail(), p.getCity())));
+            }
             default:
                 return Optional.empty();
         }
