@@ -1,0 +1,510 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { NavLink, Link, Route, Routes, useLocalState } from '@instinct/files';
+import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
+import { LiveMap } from './LiveMap';
+import { MAP_W, MAP_H, TN_PATH, project } from './map';
+import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof } from './api';
+
+const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
+
+function HeroArt() {
+    return <svg viewBox="0 0 480 330" aria-hidden>
+        <g fill="none" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 168 L196 224" /><path d="M6 216 L176 262" />
+            <path d="M474 168 L284 224" /><path d="M474 216 L304 262" />
+            <path d="M196 224 q22 -16 44 -4 q22 -12 44 4" /><path d="M176 262 q64 28 128 0" />
+            <path d="M206 236 l14 20 M226 232 l12 22 M246 232 l10 22 M266 234 l8 20" strokeWidth="2.5" />
+        </g>
+        <g fill="var(--surface)" stroke="var(--ink)" strokeWidth="3" strokeLinejoin="round">
+            <rect x="52" y="168" width="40" height="54" rx="12" transform="rotate(18 72 195)" /><rect x="388" y="168" width="40" height="54" rx="12" transform="rotate(-18 408 195)" />
+        </g>
+        <g fill="var(--b3)"><circle cx="64" cy="186" r="2.2" /><circle cx="82" cy="192" r="2.2" /><circle cx="68" cy="206" r="2.2" /><circle cx="86" cy="212" r="2.2" /></g>
+        <g className="bl-beat">
+            <path className="bl-draw" fill="none" stroke="#E63946" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" pathLength="900" d="M92 196 C160 204 205 192 240 160 C300 105 350 92 342 56 C336 22 282 20 252 54 C246 62 242 70 240 78 C238 70 234 62 228 54 C198 20 144 22 138 56 C130 92 180 105 240 160 C275 192 320 204 388 196" />
+        </g>
+    </svg>;
+}
+
+function Bag({ ratio, urgent }: { ratio: number; urgent: boolean }) {
+    const r = Math.max(0.04, Math.min(1, ratio)); const top = 22 + (1 - r) * 52;
+    const id = useRef('c' + Math.random().toString(36).slice(2, 7)).current;
+    return <svg className="bl-bag" viewBox="0 0 54 84" aria-hidden>
+        <defs><clipPath id={id}><path d="M8 18h38a4 4 0 014 4v46a8 8 0 01-8 8H12a8 8 0 01-8-8V22a4 4 0 014-4z" /></clipPath></defs>
+        <rect x="20" y="3" width="14" height="9" rx="3" fill="none" stroke="var(--ink)" strokeWidth="2" />
+        <path d="M8 18h38a4 4 0 014 4v46a8 8 0 01-8 8H12a8 8 0 01-8-8V22a4 4 0 014-4z" fill="var(--b3)" stroke="var(--ink)" strokeWidth="2" />
+        <g clipPath={`url(#${id})`}><rect className="lv" x="0" width="54" y={top} height={84 - top} fill={urgent ? '#E63946' : '#3A6FF0'} /></g>
+        <path d="M40 28h6M40 38h6M40 48h6M40 58h6" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" opacity=".5" />
+    </svg>;
+}
+
+function Num({ v }: { v: number }) {
+    const [n, setN] = useState(0);
+    useEffect(() => {
+        let raf = 0; const t0 = performance.now(); const from = n;
+        const tick = (t: number) => { const k = Math.min(1, (t - t0) / 700); setN(Math.round(from + (v - from) * (1 - Math.pow(1 - k, 3)))); if (k < 1) raf = requestAnimationFrame(tick); };
+        raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf);
+    }, [v]);
+    return <>{n}</>;
+}
+
+const I18n = React.createContext<{ lang: Lang; t: (k: string, v?: Record<string, any>) => string }>({ lang: 'fr', t: (k: string) => k });
+const useT = () => React.useContext(I18n);
+const Auth = React.createContext<{ acct: Account | null; ready: boolean; signIn: (a: Account) => void; signOut: () => void }>({ acct: null, ready: false, signIn: () => { }, signOut: () => { } });
+const useAuth = () => React.useContext(Auth);
+const Field = ({ label, err, children }: { label: string; err?: string; children: React.ReactNode }) =>
+    <label className={'bl-f' + (err ? ' bad' : '')}><span>{label}</span>{children}{err && <small>{err}</small>}</label>;
+
+function Chips({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+    return <div className="bl-chips" role="group" dir="ltr">{TYPES.map(t => <button type="button" key={t} aria-pressed={value === t} onClick={() => onChange(t)}>{t}</button>)}</div>;
+}
+
+type Tone = 'ok' | 'wait' | 'bad';
+const Notice = ({ tone, title, children }: { tone: Tone; title: string; children?: React.ReactNode }) =>
+    <div className={'bl-notice ' + tone} role="status" aria-live="polite"><i /><div><b>{title}</b>{children}</div></div>;
+const Ty = ({ t }: { t: string }) => <bdi dir="ltr">{t}</bdi>;
+const Bt = ({ t }: { t: string }) => <span className={'bl-bt' + (t.endsWith('-') ? ' r' : '')} dir="ltr">{t}</span>;
+const U = (t: (k: string, v?: any) => string, n: number) => t(n === 1 ? 'h_unit1' : n === 2 ? 'h_unit2' : n >= 11 ? 'h_units11' : 'h_units', { n });
+const useFmt = () => { const { lang } = useT(); return (s?: string, long = true) => s ? new Date(s).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: long ? 'long' : 'short', year: 'numeric' }) : '—'; };
+const useFe = () => { const { t } = useT(); return (r: Res | null) => { const o: Record<string, string> = {}; Object.keys(r?.fields || {}).forEach(k => o[k] = t('fe_' + k) === 'fe_' + k ? t('fe_other') : t('fe_' + k)); return o; }; };
+const TONE: Record<string, Tone> = { APPROVED: 'ok', REJECTED: 'bad', PENDING_VERIFICATION: 'wait' };
+const Down = () => { const { t } = useT(); return <Notice tone="bad" title={t('e_down')}>{t('e_downText')}</Notice>; };
+
+/* ---------- Accueil ---------- */
+const Art = {
+    donor: <svg viewBox="0 0 120 90" aria-hidden><path d="M60 78C28 58 20 38 34 24c10-9 22-4 26 6 4-10 16-15 26-6 14 14 6 34-26 54z" fill="#E63946" /><path d="M42 30c4-4 10-4 14 0" stroke="#fff" strokeWidth="3" strokeLinecap="round" fill="none" opacity=".7" /><path d="M8 62c14 0 22 6 30 14M112 62c-14 0-22 6-30 14" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" fill="none" /></svg>,
+    hospital: <svg viewBox="0 0 120 90" aria-hidden><rect x="24" y="22" width="72" height="56" rx="6" fill="var(--b3)" stroke="var(--ink)" strokeWidth="3" /><path d="M54 36h12v10h10v12H66v10H54V58H44V46h10z" fill="#E63946" transform="translate(0 -6)" /><rect x="50" y="62" width="20" height="16" rx="3" fill="var(--ink)" /><path d="M10 78h100" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" /></svg>,
+    bank: <svg viewBox="0 0 120 90" aria-hidden><rect x="24" y="14" width="30" height="62" rx="8" fill="var(--b3)" stroke="var(--ink)" strokeWidth="3" /><rect x="24" y="44" width="30" height="32" rx="8" fill="#3A6FF0" /><rect x="66" y="26" width="30" height="50" rx="8" fill="var(--b3)" stroke="var(--ink)" strokeWidth="3" /><rect x="66" y="54" width="30" height="22" rx="8" fill="#E63946" /><path d="M10 82h100" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" /></svg>,
+};
+
+function Checker() {
+    const { t } = useT(); const [bt, setBt] = useState('');
+    const give = bt ? GIVE[bt] : [], get = bt ? RECEIVE(bt) : [];
+    const Pills = ({ list, tone }: { list: string[]; tone: string }) => <div className="bl-pills" dir="ltr">{list.map((x, i) => <span key={x + bt} className={'bl-pill ' + tone} style={{ animationDelay: `${i * 45}ms` }}>{x}</span>)}</div>;
+    return <section className="bl-comp" aria-labelledby="comp-h">
+        <div><div className="bl-eyebrow">{t('compPick')}</div><h2 className="bl-h2" id="comp-h">{t('compTitle')}</h2><p className="bl-sub" style={{ marginBottom: 18 }}>{t('compSub')}</p><Chips value={bt} onChange={setBt} /></div>
+        <div className="bl-comp-out">
+            {!bt ? <p className="bl-muted" style={{ margin: 0 }}>{t('compNone')}</p> : <>
+                <div className="bl-card bl-res2"><h4>{t('compGive')}</h4><Pills list={give} tone="give" /><p className="bl-small">{give.length} {t('compCount')}{bt === 'O-' ? ' · ' + t('compUniDonor') : ''}</p></div>
+                <div className="bl-card bl-res2"><h4>{t('compGet')}</h4><Pills list={get} tone="get" /><p className="bl-small">{get.length} {t('compCount')}{bt === 'AB+' ? ' · ' + t('compUniRecv') : ''}</p></div></>}
+        </div>
+    </section>;
+}
+
+function Home() {
+    const { t } = useT(); const [stock, setStock] = useState<Stock[]>([]);
+    useEffect(() => { getStocks().then(setStock); }, []);
+    const total = stock.reduce((a, s) => a + s.units, 0), urg = stock.filter(isUrgent).length;
+    const roles: [string, string, string, string, React.ReactNode, string][] = [['01', t('role1'), t('role1d'), '/donneur', Art.donor, t('role1c')], ['02', t('role2'), t('role2d'), '/hopital', Art.hospital, t('role2c')], ['03', t('role3'), t('role3d'), '/banque', Art.bank, t('role3c')]];
+    return <>
+        <section className="bl-hero">
+            <div>
+                <div className="bl-eyebrow">{t('eyebrowHome')}</div>
+                <h1 className="bl-h1">{t('heroA')} <em>{t('heroB')}</em></h1>
+                <p className="bl-lead">{t('heroLead')}</p>
+                <Link className="bl-btn" to="/donneur">{t('ctaDonate')}</Link>{' '}
+                <Link className="bl-btn ghost" to="/hopital">{t('ctaRequest')}</Link>
+            </div>
+            <HeroArt />
+        </section>
+        <nav className="bl-roles" aria-label={t('chooseSpace')}>
+            {roles.map(([n, ti, d, to, art, cta], i) => <Link key={n} className="bl-role" to={to} style={{ animationDelay: `${i * 90}ms` }}><div className="bl-art">{art}</div><span className="n">{n}</span><h3>{ti}</h3><p>{d}</p><span className="bl-cta">{cta} <span className="bl-arrow">→</span></span></Link>)}
+        </nav>
+        <Checker />
+        <div className="bl-strip">
+            <div><b><Num v={total} /></b><span>{t('statStock')}</span></div>
+            <div><b style={{ color: 'var(--red)' }}><Num v={urg} /></b><span>{t('statUrgent')}</span></div>
+            <div><b><Num v={stock.length} /></b><span>{t('statTypes')}</span></div>
+            <div><b>{t('stat56')}</b><span>{t('stat56d')}</span></div>
+        </div>
+        
+    </>;
+}
+
+/* ---------- Connexion ---------- */
+const SPACE: Record<Role, string> = { donor: '/donneur', hospital: '/hopital', bank: '/banque' };
+const ROLES: Role[] = ['donor', 'hospital', 'bank'];
+
+function Login({ want }: { want?: Role }) {
+    const { t } = useT(); const { acct, signIn, signOut } = useAuth();
+    const [role, setRole] = useState<Role>(want || 'donor'); const [code, setCode] = useState(''); const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [forgot, setForgot] = useState(false); const [tmp, setTmp] = useState<string | null>(null); const [noAcc, setNoAcc] = useState(false);
+    const [bad, setBad] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
+    if (acct) return <div style={{ maxWidth: 560 }}>
+        <div className="bl-eyebrow">{t('lg_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: acct.name })}</h1>
+        {want && want !== acct.role ? <p className="bl-sub">{t('lg_wrong')}</p> : <p className="bl-sub">{t('lg_already')}</p>}
+        <Link className="bl-btn" to={SPACE[acct.role]}>{t('lg_open')}</Link>{' '}<button className="bl-btn ghost" onClick={signOut}>{t('logout')}</button>
+    </div>;
+    const submit = async () => {
+        const e: Record<string, string> = {}; if (!code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
+        setErrs(e); setBad(false); if (Object.keys(e).length) return;
+        setBusy(true); const a = await login(role, code, email, pwd); setBusy(false);
+        if (a) signIn(a); else setBad(true);
+    };
+    const sendReset = async () => {
+        const e: Record<string, string> = {}; if (!code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
+        setErrs(e); setNoAcc(false); setTmp(null); if (Object.keys(e).length) return;
+        setBusy(true); const r = await resetPassword(role, code, email); setBusy(false);
+        if (r) setTmp(r); else setNoAcc(true);
+    };
+    const enterNew = async (d: Donor) => { const a = await accountOf('donor', d.code!); if (a) signIn(a); };
+    return <div className="bl-cols">
+        <div>
+            <div className="bl-eyebrow">{t('lg_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_title')}</h1>
+            <p className="bl-sub">{want ? t('lg_need') : t('lg_sub')}</p>
+            <div className="bl-tabs" role="tablist">{ROLES.map(r => <button key={r} role="tab" aria-selected={role === r} onClick={() => { setRole(r); setBad(false); setErrs({}); setReg(false); setForgot(false); setTmp(null); setNoAcc(false); }}>{t('lg_r_' + r)}</button>)}</div>
+            {!reg ? <div className="bl-card">
+                <Field label={t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'donor' ? 'D-1001' : role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>
+                <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={email} onChange={x => setEmail(x.target.value)} /></Field>
+                {!forgot && <Field label={t('lg_pw')} err={errs.pwd}><input type="password" dir="ltr" value={pwd} onChange={x => setPwd(x.target.value)} autoComplete="current-password" /></Field>}
+                {!forgot ? <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('lg_btn')}</button>
+                    : <button className="bl-btn" disabled={busy} onClick={sendReset}>{busy ? t('wait') : t('lg_sendNew')}</button>}
+                <div style={{ marginTop: 16 }}>{bad && !forgot && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText')}</Notice>}
+                    {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
+                    {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
+                <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
+                {role === 'donor' && <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p>}
+            </div> : <div>
+                <DonorForm onCreated={setCreated} />
+                {created && <p style={{ marginTop: 14 }}><button className="bl-btn" onClick={() => enterNew(created)}>{t('lg_enter')}</button></p>}
+                <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setReg(false); setCreated(null); }}>{t('lg_have')}</button></p>
+            </div>}
+        </div>
+    </div>;
+}
+
+function Guard({ role, children }: { role: Role; children: React.ReactNode }) {
+    const { acct, ready, signOut } = useAuth(); const { t } = useT();
+    if (!ready) return <p className="bl-muted">{t('loading')}</p>;
+    if (!acct) return <Login want={role} />;
+    if (acct.role !== role) return <div style={{ maxWidth: 560 }}><h1 className="bl-h2 bl-title">{t('lg_wrongTitle')}</h1><p className="bl-sub">{t('lg_wrong')}</p><Link className="bl-btn" to={SPACE[acct.role]}>{t('lg_open')}</Link>{' '}<button className="bl-btn ghost" onClick={signOut}>{t('logout')}</button></div>;
+    return <>{children}</>;
+}
+
+/* ---------- Donneur ---------- */
+const empty = { fullName: '', email: '', phone: '', bloodType: '', city: '', lastDonation: '', password: '', password2: '' };
+function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
+    const { t } = useT(); const fe = useFe();
+    const [f, setF] = useState({ ...empty });
+    const [res, setRes] = useState<Res | null>(null); const [busy, setBusy] = useState(false);
+    const set = (k: string, v: string) => setF((o: any) => ({ ...o, [k]: v }));
+    const submit = async () => {
+        if (f.password !== f.password2) { setRes({ status: 400, fields: { password2: 'x' } } as any); return; }
+        setBusy(true);
+        const r = await call('POST', '/api/v1/donors', { password: f.password, fullName: f.fullName, email: f.email, phone: f.phone || undefined, bloodType: f.bloodType, city: f.city, lastDonation: f.lastDonation || undefined });
+        setRes(r); setBusy(false);
+        if (r.status === 201) { setF({ ...empty }); onCreated?.(r.body); }
+    };
+    const e = fe(res);
+    return <div className="bl-card">
+        <Field label={t('f_name')} err={e.fullName}><input value={f.fullName} maxLength={120} onChange={x => set('fullName', x.target.value)} placeholder={t('f_namePh')} /></Field>
+        <div className="bl-row2">
+            <Field label={t('f_email')} err={e.email}><input type="email" dir="ltr" value={f.email} onChange={x => set('email', x.target.value)} /></Field>
+            <Field label={t('f_phone')} err={e.phone}><input dir="ltr" value={f.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>
+        </div>
+        <Field label={t('f_blood')} err={e.bloodType}><Chips value={f.bloodType} onChange={v => set('bloodType', v)} /></Field>
+        <Field label={t('f_city')} err={e.city}><select value={f.city} onChange={x => set('city', x.target.value)}><option value="">{t('f_cityPick')}</option>{CITIES.map(c => <option key={c.n} value={c.n}>{t('c_' + c.n)}</option>)}</select></Field>
+        <div className="bl-row2">
+            <Field label={t('f_pwNew')} err={e.password}><input type="password" autoComplete="new-password" dir="ltr" value={f.password} onChange={x => set('password', x.target.value)} /><small className="bl-muted">{t('f_pwHint')}</small></Field>
+            <Field label={t('f_pw2')} err={e.password2}><input type="password" autoComplete="new-password" dir="ltr" value={f.password2} onChange={x => set('password2', x.target.value)} /></Field>
+        </div>
+        <Field label={t('f_last')} err={e.lastDonation}><input type="date" value={f.lastDonation} onChange={x => set('lastDonation', x.target.value)} /></Field>
+        <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('f_create')}</button>
+        <div style={{ marginTop: 16 }}>
+            {res?.status === 201 && <Notice tone="ok" title={t('ok_created')}>{t('ok_created_c2', { code: res.body.code })}</Notice>}
+            {res?.status === 409 && <Notice tone="bad" title={t('e_dupTitle')}>{t('e_dupText')}</Notice>}
+            {res?.status === 400 && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
+            {res?.status === 0 && <Down />}
+        </div>
+    </div>;
+}
+
+type Loc = { lat: number; lon: number; gps: boolean };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function Appointments({ acct, loc, pre }: { acct: Account; loc: Loc; pre?: string }) {
+    const { t, lang } = useT(); const fe = useFe(); const fd = useFmt(); const id = acct.donorId!;
+    const [d, setD] = useState<Donor | null>(null); const [banks, setBanks] = useState<Place[]>([]); const [bank, setBank] = useState(pre || '');
+    const days = Array.from({ length: 14 }, (_, i) => { const x = new Date(); x.setDate(x.getDate() + i + 1); return x; });
+    const [day, setDay] = useState(dayKey(days[0])); const [slot, setSlot] = useState(''); const [taken, setTaken] = useState<{ at: string; mine: boolean }[]>([]);
+    const [res, setRes] = useState<Res | null>(null); const [list, setList] = useState<Appt[]>([]); const [pick, setPick] = useState(false);
+    useEffect(() => { call('GET', `/api/v1/donors/${id}`).then(r => r.status === 200 && setD(r.body)); listBanks().then(b => setBanks([...b].sort((x, y) => km(loc, cityOf(x.city)!) - km(loc, cityOf(y.city)!)))); }, [id]);
+    const load = () => call('GET', `/api/v1/donors/${id}/appointments`).then(r => { if (r.status === 200) setList(r.body); });
+    const loadTaken = () => bank ? bookedSlots(bank, id).then(setTaken) : setTaken([]);
+    useEffect(() => { load(); }, [id]);
+    useEffect(() => { loadTaken(); setSlot(''); }, [bank]);
+    const book = async () => {
+        if (!bank || !slot) { setPick(true); setRes(null); return; } setPick(false);
+        const r = await call('POST', `/api/v1/donors/${id}/appointments`, { bankName: bank, scheduledAt: `${day}T${slot}` }); setRes(r);
+        if (r.status === 201) { load(); setSlot(''); } loadTaken();
+    };
+    const e = fe(res);
+    const next = d?.lastDonation ? new Date(new Date(d.lastDonation).getTime() + 56 * 864e5).toISOString() : '';
+    const state = (h: string) => taken.find(x => x.at === `${day}T${h}`);
+    const dl = (x: Date) => x.toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short' });
+    return <div className="bl-cols">
+        <div className="bl-card">
+            {d?.lastDonation && <p className="bl-small" style={{ margin: '0 0 14px' }}>{t('b_last', { d: fd(d.lastDonation), n: fd(next) })}</p>}
+            <Field label={t('b_bank')} err={e.bankName}><select value={bank} onChange={x => { setBank(x.target.value); setPick(false); }}><option value="">{t('b_bankPick')}</option>{banks.map(b => <option key={b.code} value={b.name}>{b.name} · {t('c_' + b.city)}</option>)}</select></Field>
+            <div className="bl-f"><span>{t('b_day')}</span>
+                <div className="bl-days" role="group">{days.map(x => <button type="button" key={dayKey(x)} aria-pressed={day === dayKey(x)} onClick={() => { setDay(dayKey(x)); setSlot(''); setPick(false); }}>{dl(x)}</button>)}</div></div>
+            <div className="bl-f"><span>{t('b_time')}</span>
+                <div className="bl-slots" role="group" dir="ltr">{SLOTS.map(h => { const st = state(h); return <button type="button" key={h} className={st ? 'taken' : ''} disabled={!!st || !bank} aria-pressed={slot === h} onClick={() => { setSlot(h); setPick(false); }}>
+                    <b>{h}</b><small>{st ? (st.mine ? t('b_mineSlot') : t('b_taken')) : ''}</small></button>; })}</div>
+                {!bank && <small className="bl-muted">{t('b_pickBankFirst')}</small>}</div>
+            <button className="bl-btn" onClick={book}>{t('b_btn')}</button>
+            <div style={{ marginTop: 16 }}>
+                {pick && <Notice tone="wait" title={t('b_pickSlot')} />}
+                {res?.status === 201 && <Notice tone="ok" title={t('b_ok')}>{t('b_okText', { bank: res.body.bankName })}</Notice>}
+                {res?.status === 409 && <Notice tone="wait" title={t('b_takenErr')} />}
+                {res?.status === 422 && <Notice tone="wait" title={t('b_early')}>{t('b_earlyText', { n: fd(next) })}</Notice>}
+                {res?.status === 400 && <Notice tone="bad" title={t('b_missing')}>{t('e_fixText')}</Notice>}
+                {res?.status === 404 && <Notice tone="bad" title={t('b_nodonor')} />}
+                {res?.status === 0 && <Down />}
+            </div>
+        </div>
+        <div><h3 style={{ margin: '0 0 8px' }}>{t('b_mine')}</h3>
+            {list.length === 0 ? <p className="bl-muted">{t('b_none')}</p> : <ul className="bl-hist">{list.map(a => <li key={a.id}><span className="bl-bt bl-ok">{a.status === 'BOOKED' ? t('b_booked') : t('b_cancelled')}</span><span><b>{a.bankName}</b><br /><span className="bl-muted" dir="ltr">{fd(a.scheduledAt, false)} · {a.scheduledAt.slice(11, 16)}</span></span></li>)}</ul>}
+        </div>
+    </div>;
+}
+
+type MapPt = { key: string; kind: 'hospital' | 'bank'; name: string; city: string; d: number; note: string };
+function NearMap(p: { loc: Loc; pts: MapPt[]; sel: string; onSel: (k: string) => void }) {
+    const { t } = useT(); const [fail, setFail] = useState(false);
+    return fail ? <NearMapSvg {...p} /> : <LiveMap loc={p.loc} pts={p.pts} sel={p.sel} onSel={p.onSel} label={t('m_title')} onFail={() => setFail(true)} />;
+}
+function NearMapSvg({ loc, pts, sel, onSel }: { loc: Loc; pts: MapPt[]; sel: string; onSel: (k: string) => void }) {
+    const { t } = useT(); const me = project(loc.lat, loc.lon);
+    const place = (p: MapPt, i: number) => { const c = cityOf(p.city)!; const b = project(c.lat, c.lon); const n = pts.filter(q => q.city === p.city); const k = n.indexOf(p); const a = (k / Math.max(1, n.length)) * 2 * Math.PI; const r = n.length > 1 ? 24 : 0; return { x: b.x + Math.cos(a) * r, y: b.y + Math.sin(a) * r }; };
+    return <svg className="bl-mapsvg" viewBox={`0 0 ${MAP_W} ${MAP_H}`} role="img" aria-label={t('m_title')}>
+        <path d={TN_PATH} className="bl-land" />
+        {CITIES.map(c => { const p = project(c.lat, c.lon); return <text key={c.n} x={p.x + 8} y={p.y + 4} className="bl-cityname">{t('c_' + c.n)}</text>; })}
+        {pts.map((p, i) => { const q = place(p, i); const on = sel === p.key; return <g key={p.key} className={'bl-pt ' + p.kind + (on ? ' on' : '')} role="button" tabIndex={0} aria-label={p.name} data-key={p.key}
+            onClick={() => onSel(p.key)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(p.key); } }}>
+            <circle cx={q.x} cy={q.y} r={on ? 18 : 15} />{p.kind === 'hospital' ? <path d={`M${q.x - 6.5} ${q.y}H${q.x + 6.5}M${q.x} ${q.y - 6.5}V${q.y + 6.5}`} /> : <rect x={q.x - 6} y={q.y - 6} width="12" height="12" rx="1.5" />}</g>; })}
+        <g className="bl-me"><circle cx={me.x} cy={me.y} r="22" className="halo" /><circle cx={me.x} cy={me.y} r="9" /></g>
+    </svg>;
+}
+
+function Near({ acct, loc, setLoc, go }: { acct: Account; loc: Loc; setLoc: (l: Loc) => void; go: (bank?: string) => void }) {
+    const { t } = useT(); const [reqs, setReqs] = useState<OpenReq[] | null>(null); const [need, setNeed] = useState<string[]>([]); const [gmsg, setGmsg] = useState<[Tone, string] | null>(null);
+    const [bt, setBt] = useState(''); const [banks, setBanks] = useState<Place[]>([]); const [stock, setStock] = useState<Stock[] | null>(null); const [sel, setSel] = useState('');
+    const home = cityOf(acct.city)!;
+    const region = (() => { let b = home, bd = Infinity; for (const c of CITIES) { const d = km(loc, c); if (d < bd) { bd = d; b = c; } } return bd <= 120 ? b : home; })();
+    useEffect(() => { listOpenRequests().then(setReqs); listBanks().then(setBanks); getStocks().then(setStock); call('GET', '/api/v1/needs/urgent').then(r => setNeed((r.body || []).map((x: any) => x.bloodType))); call('GET', `/api/v1/donors/${acct.donorId}`).then(r => r.status === 200 && setBt(r.body.bloodType)); }, []);
+    const gps = () => {
+        if (!navigator.geolocation) { setGmsg(['wait', t('n_gpsFail', { city: t('c_' + acct.city) })]); return; }
+        try {
+            navigator.geolocation.getCurrentPosition(p => { const q = { lat: p.coords.latitude, lon: p.coords.longitude }; if (Math.min(...CITIES.map(c => km(q, c))) > 120) { setLoc({ lat: home.lat, lon: home.lon, gps: false }); setGmsg(['wait', t('n_gpsFail', { city: t('c_' + acct.city) })]); return; } setLoc({ ...q, gps: true }); setGmsg(['ok', t('n_gpsOk')]); },
+                () => { setLoc({ lat: home.lat, lon: home.lon, gps: false }); setGmsg(['wait', t('n_gpsFail', { city: t('c_' + acct.city) })]); }, { timeout: 8000, maximumAge: 60000 });
+        } catch (_) { setGmsg(['wait', t('n_gpsFail', { city: t('c_' + acct.city) })]); }
+    };
+    useEffect(() => { if (!loc.gps) gps(); }, []);
+    const can = bt ? GIVE[bt] : [];
+    const hrows = (reqs || []).filter(r => can.includes(r.bloodType) && r.city === region.n).map(r => ({ r, d: km(loc, cityOf(r.city)!) })).sort((a, b) => a.d - b.d);
+    const short = stock && bt ? stock.find(s => s.bloodType === bt && isUrgent(s)) : undefined;
+    const brows = short ? banks.filter(b => b.city === region.n).map(b => ({ b, d: km(loc, cityOf(b.city)!) })).sort((a, b) => a.d - b.d) : [];
+    const pts: MapPt[] = [
+        ...hrows.map(({ r, d }) => ({ key: 'h' + r.id, kind: 'hospital' as const, name: r.hospitalName, city: r.city, d, note: `${r.bloodType} · ${U(t, r.units)}` })),
+        ...brows.map(({ b, d }) => ({ key: 'b' + b.code, kind: 'bank' as const, name: b.name, city: b.city, d, note: t('m_bankNeed', { type: bt, n: short!.units }) })),
+    ];
+    const cur = pts.find(p => p.key === sel);
+    const ready = reqs !== null && stock !== null && !!bt;
+    return <div>
+        <p className="bl-small" style={{ marginBottom: 14 }}>{bt ? t('n_intro3', { type: bt }) : t('n_intro')}</p>
+        <div className="bl-locbar">
+            <span className="bl-small">{t('n_from', { where: loc.gps ? t('n_fromGps') : t('n_fromCity', { city: t('c_' + acct.city) }) })}</span>
+            <span className="bl-small"><b>{t('n_region', { city: t('c_' + region.n) })}</b></span>
+            <button className="bl-btn ghost sm" onClick={gps}>{t('n_gps')}</button>
+            {loc.gps && <button className="bl-btn ghost sm" onClick={() => { setLoc({ lat: home.lat, lon: home.lon, gps: false }); setGmsg(null); }}>{t('n_useCity')}</button>}
+        </div>
+        {gmsg && <div style={{ marginBottom: 14 }}><Notice tone={gmsg[0]} title={gmsg[1]} /></div>}
+        {!ready ? <p className="bl-muted">{t('loading')}</p> : <div className="bl-mapcols">
+            <div className="bl-map"><NearMap loc={loc} pts={pts} sel={sel} onSel={setSel} />
+                <div className="bl-legend"><span><i className="me" />{t('m_you')}</span><span><i className="hospital" />{t('m_hosp')}</span><span><i className="bank" />{t('m_bank')}</span></div></div>
+            <div>
+                <div className="bl-mapinfo" aria-live="polite">{cur ? <><b>{cur.name}</b><br /><span className="bl-muted">{t('c_' + cur.city)} · {t('n_away', { n: Math.max(1, Math.round(cur.d)) })}</span><br /><span>{cur.note}</span>
+                    {cur.kind === 'bank' && <div style={{ marginTop: 10 }}><button className="bl-btn sm" onClick={() => go(cur.name)}>{t('n_book')}</button></div>}</> : <span className="bl-muted">{t('m_pick')}</span>}</div>
+                {pts.length === 0 ? <Notice tone="ok" title={t('n_none')}>{t('n_noneText')}</Notice> :
+                    <ul className="bl-hist bl-near">{pts.map(p => <li key={p.key} className={sel === p.key ? 'sel' : ''} onClick={() => setSel(p.key)}><span className={'bl-kind ' + p.kind} aria-hidden /><span style={{ flex: 1 }}><b>{p.name}</b>{p.kind === 'hospital' && need.some(n => p.note.startsWith(n)) && <>{' '}<span className="bl-urgent-tag">{t('urgentTag')}</span></>}<br /><span className="bl-muted">{p.kind === 'hospital' ? t('m_hospShort') : t('m_bankShort')} · {t('c_' + p.city)} · {t('n_away', { n: Math.max(1, Math.round(p.d)) })}</span></span></li>)}</ul>}
+            </div></div>}
+        <div style={{ marginTop: 20 }}><button className="bl-btn" onClick={() => go()}>{t('n_book')}</button></div>
+    </div>;
+}
+
+function Profile({ acct }: { acct: Account }) {
+    const { t } = useT(); const { signIn } = useAuth(); const fd = useFmt();
+    const [v, setV] = useState<Prof | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+    const [cur, setCur] = useState(''); const [nw, setNw] = useState(''); const [pm, setPm] = useState<['ok' | 'bad', string] | null>(null);
+    useEffect(() => { getProfile(acct).then(setV); }, []);
+    if (!v) return <p className="bl-muted">{t('loading')}</p>;
+    const don = acct.role === 'donor'; const set = (k: string, x: string) => { setV({ ...v, [k]: x }); setMsg(''); };
+    const msgOf = (k: string) => k === 'used' ? t('pf_used') : t('pf_bad_' + k);
+    const save = async () => { setBusy(true); const r = await saveProfile(acct, v); setBusy(false); setErrs(Object.fromEntries(Object.entries(r.fields).map(([k, x]) => [k, msgOf(x)]))); if (r.ok && r.acct) { signIn(r.acct); setMsg(t('pf_saved')); } };
+    const chg = async () => { setBusy(true); const r = await changePassword(acct, cur, nw); setBusy(false); if (r === 'ok') { setPm(['ok', t('pw_ok')]); setCur(''); setNw(''); } else setPm(['bad', r === 'wrong' ? t('pw_wrong') : t('pw_short')]); };
+    return <div className="bl-cols">
+        <div className="bl-card">
+            <h3 style={{ margin: '0 0 10px' }}>{t('pf_title')}</h3>
+            <p className="bl-small" style={{ marginBottom: 12 }}>{t('lg_code')} : <b dir="ltr">{acct.code}</b></p>
+            {don ? <Field label={t('f_name')} err={errs.name}><input value={v.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field> : <p style={{ marginBottom: 12 }}><b>{v.name}</b></p>}
+            <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={v.email} onChange={x => set('email', x.target.value)} /></Field>
+            {don && <Field label={t('f_phone')} err={errs.phone}><input dir="ltr" value={v.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>}
+            <Field label={t('f_city')} err={errs.city}><select value={v.city} onChange={x => set('city', x.target.value)}><option value="">{t('f_cityPick')}</option>{CITIES.map(c => <option key={c.n} value={c.n}>{t('c_' + c.n)}</option>)}</select></Field>
+            <button className="bl-btn" disabled={busy} onClick={save}>{t('pf_save')}</button>
+            <div style={{ marginTop: 14 }}>{msg && <Notice tone="ok" title={msg} />}</div>
+        </div>
+        <div className="bl-card">
+            <h3 style={{ margin: '0 0 10px' }}>{t('pw_title')}</h3>
+            <Field label={t('pw_cur')}><input type="password" dir="ltr" value={cur} onChange={x => { setCur(x.target.value); setPm(null); }} autoComplete="current-password" /></Field>
+            <Field label={t('pw_new')}><input type="password" dir="ltr" value={nw} onChange={x => { setNw(x.target.value); setPm(null); }} autoComplete="new-password" /></Field>
+            <button className="bl-btn" disabled={busy} onClick={chg}>{t('pw_btn')}</button>
+            <div style={{ marginTop: 14 }}>{pm && <Notice tone={pm[0]} title={pm[1]} />}</div>
+        </div>
+    </div>;
+}
+
+function Donneur() {
+    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const [tab, setTab] = useState('near'); const [pre, setPre] = useState('');
+    const home = cityOf(a.city)!; const [loc, setLoc] = useState<Loc>({ lat: home.lat, lon: home.lon, gps: false });
+    const tabs: [string, string][] = [['near', t('d_tabNear')], ['rdv', t('d_tabBook')], ['me', t('d_tabMe')]];
+    return <>
+        <div className="bl-eyebrow">{t('d_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: a.name })}</h1>
+        <p className="bl-sub">{t('d_sub')}</p>
+        <div className="bl-tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'near' && <Near acct={a} loc={loc} setLoc={setLoc} go={b => { setPre(b || ''); setTab('rdv'); }} />}
+        {tab === 'rdv' && <Appointments acct={a} loc={loc} pre={pre} />}
+        {tab === 'me' && <Profile acct={a} />}
+    </>;
+}
+
+/* ---------- Annuaire (lecture seule) ---------- */
+function Directory({ acct }: { acct: Account }) {
+    const { t } = useT(); const fd = useFmt(); const hosp_ = true;
+    const [donors, setDonors] = useState<Donor[]>([]); const [hosp, setHosp] = useState<Place[]>([]); const [banks, setBanks] = useState<Place[]>([]);
+    useEffect(() => { listDonors().then(x => setDonors(hosp_ ? x.filter(d => d.city === acct.city) : x)); listHospitals().then(setHosp); listBanks().then(setBanks); }, []);
+    return <div>
+        <p className="bl-small" style={{ marginBottom: 14 }}>{t('dir_intro')}<> {t('dir_scope2', { city: t('c_' + acct.city) })}</></p>
+        <h3 style={{ margin: '0 0 8px' }}>{t('dir_donors')} <span className="bl-muted" style={{ fontSize: 14 }}>({donors.length})</span></h3>
+        <table className="bl-tbl"><thead><tr><th>{t('th_donor')}</th><th>{t('th_blood')}</th><th>{t('f_city')}</th><th className="hide">{t('th_last')}</th></tr></thead>
+            <tbody>{donors.map(d => <tr key={d.id}><td><b>{d.fullName}</b></td><td><Bt t={d.bloodType} /></td><td>{t('c_' + d.city)}</td><td className="hide">{d.lastDonation ? fd(d.lastDonation, false) : t('neverDonated')}</td></tr>)}</tbody></table>
+        <div className="bl-cols" style={{ marginTop: 26 }}>
+            {acct.role !== 'hospital' && <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_hospitals')}</h3><ul className="bl-hist bl-dirhosp">{hosp.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>}
+            <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_banks')}</h3><ul className="bl-hist bl-dirbank">{banks.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>
+        </div>
+    </div>;
+}
+
+/* ---------- Hôpital ---------- */
+type H = Req & { urgent: boolean };
+function Hopital() {
+    const { t } = useT(); const fe = useFe(); const { acct } = useAuth(); const a = acct!; const [tab, setTab] = useState('req');
+    const [bt, setBt] = useState(''); const [units, setUnits] = useState(4);
+    const [res, setRes] = useState<Res | null>(null); const [busy, setBusy] = useState(false); const [hist, setHist] = useState<H[]>([]);
+    const [look, setLook] = useState(''); const [lr, setLr] = useState<Res | null>(null); const [need, setNeed] = useState<string[]>([]);
+    useEffect(() => { call('GET', '/api/v1/needs/urgent').then(r => setNeed((r.body || []).map((x: any) => x.bloodType))); }, [hist.length]);
+    useEffect(() => { listOpenRequests().then(l => setHist(l.filter(r => r.hospitalCode === a.code).map(r => ({ ...r, urgent: false })))); }, []);
+    const urgent = need.includes(bt);
+    const send = async () => {
+        setBusy(true); const r = await call('POST', '/api/v1/blood-requests', { hospitalName: a.name, hospitalCode: a.code, bloodType: bt, units }); setRes(r); setBusy(false);
+        if (r.status === 201 || r.status === 202) setHist(h => [{ ...r.body, createdAt: '', urgent }, ...h]);
+    };
+    const track = async () => { const r = await call('GET', `/api/v1/blood-requests/${look}`); setLr(r.status === 200 && r.body.hospitalCode !== a.code ? { ...r, status: 404, body: undefined } : r); };
+    const e = fe(res);
+    return <>
+        <div className="bl-eyebrow">{t('h_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
+        <p className="bl-sub">{t('h_for', { email: a.email })}</p>
+        <div className="bl-tabs" role="tablist">{[['req', t('h_tabReq')], ['dir', t('h_tabDir')], ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : <>
+        {need.length > 0 && <div className="bl-hint"><b>{t('h_urgentLead')}</b><span>{t('h_urgentText')}</span><span dir="ltr" style={{ display: 'inline-flex', gap: 8 }}>{need.map(n => <button key={n} aria-pressed={bt === n} onClick={() => setBt(n)}>{n}</button>)}</span></div>}
+        <div className="bl-cols">
+            <div className="bl-card">
+                <Field label={t('h_blood')} err={e.bloodType}><Chips value={bt} onChange={setBt} /></Field>
+                {urgent && <p className="bl-small bl-redtxt">{t('h_urgentNote')}</p>}
+                <Field label={t(units > 1 ? 'h_qtyN' : 'h_qty1', { n: units })} err={e.units}><input type="range" min={1} max={50} value={units} onChange={x => setUnits(+x.target.value)} className="bl-range" /></Field>
+                <button className="bl-btn red" disabled={busy} onClick={send}>{busy ? t('h_checking') : urgent ? t('h_sendUrgent') : t('h_send')}</button>
+                <div style={{ marginTop: 16 }}>
+                    {(res?.status === 201 || res?.status === 202) && res.body.status && <Notice tone={TONE[res.body.status] || 'wait'} title={t('h_reqTitle', { id: res.body.id, s: t('s_' + res.body.status) })}>{t('s_' + res.body.status + '_d')}{res.body.stockKnown === false && t('h_noStock')}</Notice>}
+                    {res?.status === 409 && <Notice tone="bad" title={t('h_short')}>{t(res.extra?.available === 1 ? 'h_shortText1' : 'h_shortTextN', { n: res.extra?.available, t: bt })}</Notice>}
+                    {res?.status === 400 && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
+                    {res?.status === 0 && <Down />}
+                </div>
+            </div>
+            <div>
+                <h3 style={{ margin: '0 0 8px' }}>{t('h_mine')}</h3>
+                {hist.length === 0 ? <p className="bl-muted">{t('h_nothing')}</p> : <ul className="bl-hist">{hist.map(h => <li key={h.id}><span className="bl-bt">{t('h_n', { id: h.id })}</span><Bt t={h.bloodType} /><span style={{ flex: 1 }}>{U(t, h.units)} {h.urgent && <span className="bl-urgent-tag">{t('urgentTag')}</span>}</span><span className="bl-st" style={{ background: h.status === 'APPROVED' ? '#28C76F' : h.status === 'REJECTED' ? '#E63946' : '#F59E0B' }}>{t('s_' + h.status)}</span></li>)}</ul>}
+                <div className="bl-card" style={{ marginTop: 22 }}>
+                    <Field label={t('h_track')}><div style={{ display: 'flex', gap: 8 }}><input value={look} dir="ltr" inputMode="numeric" onChange={x => setLook(x.target.value.replace(/\D/g, ''))} placeholder={t('h_trackPh')} /><button className="bl-btn ghost" disabled={!look} onClick={track}>{t('h_trackBtn')}</button></div></Field>
+                    {lr?.status === 200 && <Notice tone={TONE[lr.body.status] || 'wait'} title={t('h_reqTitle', { id: lr.body.id, s: t('s_' + lr.body.status) })}>{t('h_trackText', { u: lr.body.units, t: lr.body.bloodType, h: lr.body.hospitalName })} {t('s_' + lr.body.status + '_d')}</Notice>}
+                    {lr?.status === 404 && <Notice tone="bad" title={t('h_notFound')} />}
+                    {lr?.status === 0 && <Down />}
+                </div>
+            </div>
+        </div></>}
+    </>;
+}
+
+/* ---------- Banque de sang ---------- */
+function Banque() {
+    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const [tab, setTab] = useState('stock');
+    const [stock, setStock] = useState<Stock[]>([]); const [stream, setStream] = useState(false); const [msg, setMsg] = useState<[Tone, string] | null>(null);
+    const refresh = () => getStocks().then(setStock);
+    useEffect(() => { refresh(); }, []);
+    useEffect(() => { if (!stream) return; const i = setInterval(() => { drift(); refresh(); }, 2000); return () => clearInterval(i); }, [stream]);
+    const upd = async (ty: string, d: number) => { const r: any = await updateStock(ty, d); setMsg(r.error ? ['bad', t('k_fail', { t: ty })] : ['ok', t('k_updated', { t: ty, n: r.stock.units })]); refresh(); };
+    const urg = stock.filter(isUrgent);
+    return <>
+        <div className="bl-eyebrow">{t('k_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
+        <p className="bl-sub">{t('k_for', { email: a.email })}</p>
+        <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['dir', t('h_tabDir')], ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : <>
+        {urg.length > 0 && <div className="bl-hint"><b>{t('k_short')}</b>{urg.map(u => <span key={u.bloodType} className="bl-urgent-tag" style={{ fontSize: 13, padding: '3px 12px' }}><Ty t={u.bloodType} /> · {t('k_left', { n: u.units })}</span>)}</div>}
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
+            <button className="bl-btn ghost sm" aria-pressed={stream} onClick={() => setStream(s => !s)}>{stream ? t('k_liveStop') : t('k_live')}</button>
+            {stream && <span className="bl-live"><i />{t('k_liveOn')}</span>}
+        </div>
+        <div className="bl-stock">{stock.map((s, i) => <div key={s.bloodType} style={{ animation: `bl-in .5s ${i * 50}ms both` }} className={'bl-tile' + (isUrgent(s) ? ' urgent' : '')}>
+            <h4><Ty t={s.bloodType} />{isUrgent(s) && <span className="flag">{t('u_flag')}</span>}</h4>
+            <Bag ratio={s.units / (s.threshold * 2)} urgent={isUrgent(s)} />
+            <div className="u"><span>{t('k_units')}</span><b><Num v={s.units} /></b></div><div className="u"><span>{t('k_thr')}</span><span>{s.threshold}</span></div>
+            <div className="ctl" dir="ltr"><button onClick={() => upd(s.bloodType, -1)} aria-label={t('k_minus', { t: s.bloodType })}>− 1</button><button onClick={() => upd(s.bloodType, 5)} aria-label={t('k_plus', { t: s.bloodType })}>+ 5</button></div>
+        </div>)}</div>
+        <div style={{ marginTop: 16, minHeight: 56 }}>{msg && <Notice tone={msg[0]} title={msg[1]} />}</div>
+        </>}
+    </>;
+}
+
+/* ---------- Shell ---------- */
+type Prefs = { lang: Lang; theme: 'light' | 'dark' | 'night' };
+const Sun = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>;
+const Moon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z" /></svg>;
+const Night = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M19 15.5A7 7 0 018.5 5a7 7 0 1010.5 10.5z" /><path d="M17 3v3M15.5 4.5h3" /></svg>;
+
+export function App() {
+    const [p, setP, saved] = useLocalState<Prefs>('bloodlink.prefs.v1', { lang: 'fr', theme: 'light' });
+    const [ss, setSs, savedS] = useLocalState<{ role: string; code: string }>('bloodlink.session.v1', { role: '', code: '' });
+    const [acct, setAcct] = useState<Account | null>(null); const [ready, setReady] = useState(false);
+    useEffect(() => { if (!savedS.ready) return; if (!ss?.role) { setAcct(null); setReady(true); return; } accountOf(ss.role as Role, ss.code).then(a => { setAcct(a); setReady(true); }); }, [savedS.ready, ss?.role, ss?.code]);
+    const signIn = (a: Account) => { setAcct(a); setSs({ role: a.role, code: a.code }); };
+    const signOut = () => { clearToken(); setAcct(null); setSs({ role: '', code: '' }); };
+    const lang: Lang = (['fr', 'en', 'ar'] as Lang[]).includes(p?.lang) ? p.lang : 'fr'; const theme = ['light', 'dark', 'night'].includes(p?.theme) ? p.theme : 'light';
+    const t = (k: string, v?: Record<string, any>) => tr(lang, k, v);
+    const set = (patch: Partial<Prefs>) => setP({ lang, theme, ...patch });
+    useEffect(() => { document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'; document.body.style.background = theme === 'light' ? '#F3F7FE' : theme === 'dark' ? '#0F1830' : '#080C18'; }, [lang, theme]);
+    const themes: [Prefs['theme'], string, React.ReactNode][] = [['light', t('themeLight'), Sun], ['dark', t('themeDark'), Moon], ['night', t('themeNight'), Night]];
+    return <I18n.Provider value={{ lang, t }}><Auth.Provider value={{ acct, ready, signIn, signOut }}><div className="bl-app" data-theme={theme} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+        <header className="bl-top">
+            <Link className="bl-brand" to="/"><Drop />BloodLink</Link>
+            <nav className="bl-nav" aria-label={t('navLabel')}><NavLink to="/" end>{t('navHome')}</NavLink>{acct ? <NavLink to={SPACE[acct.role]}>{t('navMy')}</NavLink> : <NavLink to="/connexion">{t('navLogin')}</NavLink>}</nav>
+            <div className="bl-prefs">
+                {acct && <button className="bl-who" onClick={signOut} title={t('logout')}><span>{acct.name}</span><b>{t('logout')}</b></button>}
+                <div className="bl-seg2" role="group" aria-label={t('langLabel')}>{LANGS.map(l => <button key={l.k} aria-pressed={lang === l.k} title={l.name} lang={l.k} disabled={!saved.ready} onClick={() => set({ lang: l.k })}>{l.label}</button>)}</div>
+                <div className="bl-seg2" role="group" aria-label={t('themeLabel')}>{themes.map(([k, n, ic]) => <button key={k} aria-pressed={theme === k} title={n} aria-label={n} disabled={!saved.ready} onClick={() => set({ theme: k })}>{ic}</button>)}</div>
+            </div>
+        </header>
+        <main className="bl-wrap">
+            <Routes><Route path="/" element={<Home />} /><Route path="/connexion" element={<Login />} /><Route path="/donneur" element={<Guard role="donor"><Donneur /></Guard>} /><Route path="/hopital" element={<Guard role="hospital"><Hopital /></Guard>} /><Route path="/banque" element={<Guard role="bank"><Banque /></Guard>} /></Routes>
+            <footer className="bl-foot"><span>{t('foot')}</span></footer>
+        </main>
+    </div></Auth.Provider></I18n.Provider>;
+}
