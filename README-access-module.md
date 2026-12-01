@@ -52,3 +52,12 @@ Il ne renvoie que des totaux, jamais un nom ni un e-mail : totaux, régions, hô
 Les demandes de sang sont rattachées à un hôpital par son nom, les rendez-vous à une banque par son nom ; ce qui ne correspond à aucun établissement validé est compté à part (`unmatched`).
 Non calculable ici : le stock de sang (autre service) et les dons réalisés (un rendez-vous est seulement réservé ou annulé). Ces deux points sont listés dans `notAvailable`.
 Calcul en mémoire : adapté à un petit volume. Test : `StatsIT`.
+
+## Liens de connexion par rôle, région, code de travail (v4)
+
+**Page de connexion** : onglet Hôpital = seulement « créer mon compte médecin » et « mot de passe oublié ». Onglet Banque = seulement « créer mon compte gestionnaire » et « mot de passe oublié ». La demande de compte d'établissement est sur la page d'accueil (et reste accessible à `#/demande`).
+
+**Région** (= la ville de l'établissement) : un hôpital, une banque, et leurs médecins/gestionnaires, voient les donneurs, **tous les hôpitaux et toutes les banques de leur région** (`GET /directory/hospitals` et `/directory/banks`, filtrés par le serveur). Un donneur voit toujours toutes les banques.
+
+**Code de travail** : chaque établissement a un code (ex. `W-7KQ2M9XD`), créé à la validation (ou au chargement du CSV, ou au démarrage pour les établissements existants). Le responsable le voit dans « Mon équipe » (`GET /access/me`, champ `workCode`, jamais pour un médecin) et le transmet à son personnel. L'inscription d'un médecin ou gestionnaire (`POST /access/staff-signup`) exige `workCode` : sinon 403. 5 codes faux en 1 minute = blocage 1 minute pour cet établissement (429). La règle est dans l'interface `WorkCodePolicy` : pour passer à un code personnel par personne plus tard, fournir un autre bean `@Primary`.
+La colonne `places.work_code` est ajoutée automatiquement au démarrage.
