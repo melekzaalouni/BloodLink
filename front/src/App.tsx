@@ -4,7 +4,7 @@ import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
 import { LiveMap } from './LiveMap';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -117,7 +117,7 @@ function Home() {
             <div><b><Num v={stock.length} /></b><span>{t('statTypes')}</span></div>
             <div><b>{t('stat56')}</b><span>{t('stat56d')}</span></div>
         </div>
-        
+        <p className="bl-small" style={{ marginTop: 22, textAlign: 'center' }}><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p>
     </>;
 }
 
@@ -163,7 +163,7 @@ function Login({ want }: { want?: Role }) {
                     {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
                     {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
-                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to={'/inscription?type=' + role}>{t('su_link')}</Link><br /><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p>}
+                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to={'/inscription?type=' + role}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</Link></p>}
             </div> : <div>
                 <DonorForm onCreated={setCreated} />
                 {created && <p style={{ marginTop: 14 }}><button className="bl-btn" onClick={() => enterNew(created)}>{t('lg_enter')}</button></p>}
@@ -385,12 +385,12 @@ function Directory({ acct }: { acct: Account }) {
     const [donors, setDonors] = useState<Donor[]>([]); const [hosp, setHosp] = useState<Place[]>([]); const [banks, setBanks] = useState<Place[]>([]);
     useEffect(() => { listDonors().then(x => setDonors(hosp_ ? x.filter(d => d.city === acct.city) : x)); listHospitals().then(setHosp); listBanks().then(setBanks); }, []);
     return <div>
-        <p className="bl-small" style={{ marginBottom: 14 }}>{t('dir_intro')}<> {t('dir_scope2', { city: t('c_' + acct.city) })}</></p>
+        <p className="bl-small" style={{ marginBottom: 14 }}>{t('dir_intro')}<> {t('dir_scope3', { city: t('c_' + acct.city) })}</></p>
         <h3 style={{ margin: '0 0 8px' }}>{t('dir_donors')} <span className="bl-muted" style={{ fontSize: 14 }}>({donors.length})</span></h3>
         <table className="bl-tbl"><thead><tr><th>{t('th_donor')}</th><th>{t('th_blood')}</th><th>{t('f_city')}</th><th className="hide">{t('th_last')}</th></tr></thead>
             <tbody>{donors.map(d => <tr key={d.id}><td><b>{d.fullName}</b></td><td><Bt t={d.bloodType} /></td><td>{t('c_' + d.city)}</td><td className="hide">{d.lastDonation ? fd(d.lastDonation, false) : t('neverDonated')}</td></tr>)}</tbody></table>
         <div className="bl-cols" style={{ marginTop: 26 }}>
-            {acct.role !== 'hospital' && <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_hospitals')}</h3><ul className="bl-hist bl-dirhosp">{hosp.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>}
+            {<div><h3 style={{ margin: '0 0 8px' }}>{t('dir_hospitals')}</h3><ul className="bl-hist bl-dirhosp">{hosp.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>}
             <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_banks')}</h3><ul className="bl-hist bl-dirbank">{banks.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>
         </div>
     </div>;
@@ -504,24 +504,26 @@ function RequestAccountPage() {
 function StaffSignupPage() {
     const { t } = useT();
     const q = typeof window !== 'undefined' ? new URLSearchParams((window.location.hash.split('?')[1] || window.location.search.replace(/^\?/, ''))).get('type') : null;
-    const empty = { kind: q === 'bank' ? 'bank' : 'hospital', placeCode: '', name: '', email: '', password: '', password2: '' };
+    const empty = { kind: q === 'bank' ? 'bank' : 'hospital', placeCode: '', name: '', email: '', password: '', password2: '', workCode: '' };
     const [f, setF] = useState(empty); const [list, setList] = useState<Institution[] | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
-    const [out, setOut] = useState<'' | 'wait' | 'active' | 'dup' | 'bad' | 'srv' | 'down'>('');
+    const [out, setOut] = useState<'' | 'wait' | 'active' | 'dup' | 'bad' | 'srv' | 'down' | 'lock'>('');
     useEffect(() => { setList(null); listInstitutions(f.kind.toUpperCase() as 'HOSPITAL' | 'BANK').then(r => setList(r.status === 200 ? r.body : [])); }, [f.kind]);
     const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setOut(''); };
     const send = async () => {
         const e: Record<string, string> = {};
-        if (!f.placeCode) e.placeCode = t('su_e_place'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
+        if (!f.placeCode) e.placeCode = t('su_e_place'); if (f.workCode.trim().length < 4) e.workCode = t('su_e_wc'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
         if (f.password.length < 8) e.password = t('su_e_pw'); else if (f.password.length > 72) e.password = t('su_e_pwMax'); else if (f.password !== f.password2) e.password2 = t('su_e_pw2');
         setErrs(e); setOut(''); if (Object.keys(e).length) return;
-        setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password }); setBusy(false);
-        if (r.status === 201) { setOut(r.body?.status === 'ACTIVE' ? 'active' : 'wait'); setF({ ...empty, kind: f.kind }); } else if (r.status === 409) setOut('dup'); else if (r.status === 0) setOut('down'); else { const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv'); }
+        setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password, workCode: f.workCode.trim() }); setBusy(false);
+        if (r.status === 201) { setOut(r.body?.status === 'ACTIVE' ? 'active' : 'wait'); setF({ ...empty, kind: f.kind }); } else if (r.status === 409) setOut('dup'); else if (r.status === 403) { setErrs({ workCode: t('su_e_wcBad') }); setOut('bad'); } else if (r.status === 429) setOut('lock'); else if (r.status === 0) setOut('down'); else { const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv'); }
     };
     return <div style={{ maxWidth: 620 }}>
         <div className="bl-eyebrow">{t('ra_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('su_title')}</h1><p className="bl-sub">{t('su_sub')}</p>
         <div className="bl-card" style={{ marginTop: 18 }}>
             <Field label={t('ra_kind')}><select value={f.kind} onChange={x => setF({ ...f, kind: x.target.value, placeCode: '' })}><option value="hospital">{t('ra_k_hospital')}</option><option value="bank">{t('ra_k_bank')}</option></select></Field>
             <Field label={t('su_place')} err={errs.placeCode}><select value={f.placeCode} onChange={x => set('placeCode', x.target.value)}><option value="">{list === null ? t('loading') : t('su_placePick')}</option>{(list || []).map(p => <option key={p.code} value={p.code}>{p.name} · {t('c_' + p.city)}</option>)}</select></Field>
+            <Field label={t('su_wc')} err={errs.workCode}><input dir="ltr" value={f.workCode} maxLength={30} autoComplete="off" placeholder="W-XXXXXXXX" onChange={x => set('workCode', x.target.value)} /></Field>
+            <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_wcHelp')}</p>
             {list !== null && list.length === 0 && <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_noPlace')}</p>}
             <Field label={t('tm_name')} err={errs.name}><input value={f.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field>
             <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={f.email} maxLength={150} onChange={x => set('email', x.target.value)} /></Field>
@@ -535,6 +537,7 @@ function StaffSignupPage() {
                 {out === 'dup' && <Notice tone="bad" title={t('su_dupTitle')}>{t('su_dupText')}</Notice>}
                 {out === 'bad' && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
                 {out === 'srv' && <Notice tone="bad" title={t('e_srvTitle')}>{t('e_srvText')}</Notice>}
+                {out === 'lock' && <Notice tone="bad" title={t('su_lockTitle')}>{t('su_lockText')}</Notice>}
                 {out === 'down' && <Down />}
             </div>
         </div>
@@ -635,7 +638,8 @@ function Team() {
     const [rows, setRows] = useState<StaffRow[] | null>(null); const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [errs, setErrs] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false); const [granted, setGranted] = useState<(Granted & { name: string }) | null>(null); const [msg, setMsg] = useState<'' | 'dup' | 'bad' | 'down'>('');
     const load = () => teamList().then(r => setRows(r.status === 200 ? r.body : []));
-    useEffect(() => { load(); }, []);
+    const [wc, setWc] = useState('');
+    useEffect(() => { load(); myWorkCode().then(setWc); }, []);
     const invite = async () => {
         const e: Record<string, string> = {}; if (name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(email)) e.email = t('fe_email'); setErrs(e); setMsg(''); setGranted(null); if (Object.keys(e).length) return;
         setBusy(true); const r = await teamInvite(name.trim(), email.trim()); setBusy(false);
@@ -645,6 +649,7 @@ function Team() {
     const validate = async (c: string) => { await teamApprove(c); load(); };
     return <div style={{ maxWidth: 640 }}>
         <p className="bl-small" style={{ marginBottom: 14 }}>{t('tm_intro')}</p>
+        {wc && <div className="bl-card" style={{ marginBottom: 14 }}><b>{t('tm_wc')}</b> <span dir="ltr" style={{ fontFamily: 'monospace', fontSize: 18, marginInlineStart: 8 }}>{wc}</span><p className="bl-small" style={{ margin: '8px 0 0' }}>{t('tm_wcHelp')}</p></div>}
         <div className="bl-card">
             <Field label={t('tm_name')} err={errs.name}><input value={name} maxLength={120} onChange={x => { setName(x.target.value); setMsg(''); }} /></Field>
             <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={email} maxLength={150} onChange={x => { setEmail(x.target.value); setMsg(''); }} /></Field>

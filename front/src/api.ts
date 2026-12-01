@@ -278,7 +278,8 @@ export type AdminStaffRow = StaffRow & { role: 'HOSPITAL' | 'BANK'; placeCode: s
 export type Institution = { code: string; name: string; city: string };
 export const requestAccount = (f: { kind: string; institutionName: string; city: string; contactName: string; email: string; proofNumber: string; password: string }) => acc('POST', '/api/v1/access/requests', f);
 export const listInstitutions = (kind: 'HOSPITAL' | 'BANK') => acc('GET', '/api/v1/access/institutions?kind=' + kind);
-export const staffSignup = (f: { kind: string; placeCode: string; name: string; email: string; password: string }) => acc('POST', '/api/v1/access/staff-signup', f);
+export const myWorkCode = async (): Promise<string> => { if (!isLive) return ''; const r = await acc('GET', '/api/v1/access/me'); return r.status === 200 && r.body?.workCode ? String(r.body.workCode) : ''; };
+export const staffSignup = (f: { kind: string; placeCode: string; name: string; email: string; password: string; workCode: string }) => acc('POST', '/api/v1/access/staff-signup', f);
 export async function adminLogin(email: string, password: string): Promise<number> {
     const r = await adm('POST', '/api/v1/access/admin/login', { email: email.trim(), password });
     if (r.status === 200 && r.body?.token) { try { sessionStorage.setItem(ATOK, r.body.token); } catch { /* rien */ } }
