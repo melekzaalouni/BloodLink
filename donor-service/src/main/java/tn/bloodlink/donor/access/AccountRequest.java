@@ -34,6 +34,8 @@ public class AccountRequest {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
     private Instant decidedAt;
+    /** Password chosen by the applicant (hash only). Null on requests made before this field existed. */
+    private String passwordHash;
 
     protected AccountRequest() {
     }
@@ -43,6 +45,12 @@ public class AccountRequest {
         this.contactName = contactName; this.email = email; this.proofNumber = proofNumber;
     }
 
+    public AccountRequest(Place.Kind kind, String institutionName, String city, String contactName, String email, String proofNumber, String passwordHash) {
+        this(kind, institutionName, city, contactName, email, proofNumber);
+        this.passwordHash = passwordHash;
+    }
+
+    public String getPasswordHash() { return passwordHash; }
     public Long getId() { return id; }
     public Place.Kind getKind() { return kind; }
     public String getInstitutionName() { return institutionName; }
