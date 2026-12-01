@@ -16,7 +16,8 @@ import tn.bloodlink.donor.domain.Donor;
 
 /**
  * Open blood requests, that the donor's blood type can fill, of hospitals near the logged-in donor (role DONOR, see AccessFilter).
- * A request is "open" when its status is not REJECTED. The hospital is found by BloodRequest.hospitalName = Place.name.
+ * A request is "open" while it waits (PENDING or APPROVED): refused or satisfied (delivered by a bank) requests disappear.
+ * The hospital is found by BloodRequest.hospitalName = Place.name.
  * Reads the existing blood_requests table through the existing BloodRequestRepository (no change to it).
  */
 @RestController
@@ -53,7 +54,7 @@ public class OpenRequestController {
         double fromLat = lat != null ? lat : me.getLatitude(), fromLon = lon != null ? lon : me.getLongitude();
         java.util.Set<String> can = donors.findById(me.getDonorId()).map(Donor::getBloodType).map(GIVES::get).orElse(java.util.Set.of());
         return requests.findAll().stream()
-                .filter(r -> !"REJECTED".equals(r.getStatus()))
+                .filter(r -> "PENDING".equals(r.getStatus()) || "APPROVED".equals(r.getStatus()))
                 .filter(r -> can.contains(r.getBloodType())) // only requests this donor's blood type can fill
                 .map(r -> places.findByKindAndNameIgnoreCase(Place.Kind.HOSPITAL, r.getHospitalName())
                         .map(h -> new OpenRequest(r.getId(), r.getHospitalName(), h.getCity(), r.getBloodType(), r.getUnits(), r.getStatus(),
