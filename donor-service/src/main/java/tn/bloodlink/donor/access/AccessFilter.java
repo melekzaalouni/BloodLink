@@ -16,7 +16,8 @@ import jakarta.servlet.http.HttpServletResponse;
 /**
  * Role check for the NEW routes only. Every other URL (donors, appointments, blood-requests, needs...) passes
  * through unchanged, so existing behaviour does not change.
- * Protected: /api/v1/directory/** (HOSPITAL, BANK; the list of banks is also open to DONOR), /api/v1/open-requests (DONOR), /api/v1/slots (DONOR), /api/v1/access/me and /api/v1/access/password/change (any role).
+ * Protected: /api/v1/directory/** (HOSPITAL, BANK; the list of banks and a bank's stock are also open to DONOR), /api/v1/open-requests (DONOR), /api/v1/slots (DONOR), /api/v1/access/me and /api/v1/access/password/change (any role),
+ * /api/v1/bank-requests (HOSPITAL, BANK), /api/v1/bank-stock (BANK).
  * The verified claims are exposed as request attribute "access.claims".
  */
 @Component
@@ -29,7 +30,9 @@ public class AccessFilter extends OncePerRequestFilter {
             "/api/v1/admin/", Set.of("ADMIN"),
             "/api/v1/staff", Set.of("HOSPITAL", "BANK"),
             "/api/v1/access/me", Set.of("DONOR", "HOSPITAL", "BANK"),
-            "/api/v1/access/password/change", Set.of("DONOR", "HOSPITAL", "BANK"));
+            "/api/v1/access/password/change", Set.of("DONOR", "HOSPITAL", "BANK"),
+            "/api/v1/bank-requests", Set.of("HOSPITAL", "BANK"),
+            "/api/v1/bank-stock", Set.of("BANK"));
 
     private final AccessToken tokens;
 
