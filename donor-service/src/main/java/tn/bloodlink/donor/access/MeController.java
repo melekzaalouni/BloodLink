@@ -19,7 +19,7 @@ import tn.bloodlink.donor.domain.Donor;
 @RestController
 @RequestMapping("/api/v1/access/me")
 public class MeController {
-    public record Me(String role, String code, String name, String email, String phone, String city, Long donorId) { }
+    public record Me(String role, String code, String name, String email, String phone, String city, Long donorId, String workCode) { }
     public record MeUpdate(String name, String email, String phone, String city) { }
 
     private final AccountService accounts;
@@ -40,7 +40,13 @@ public class MeController {
             donorId = profiles.findByCodeIgnoreCase(who.code()).map(DonorProfile::getDonorId).orElse(null);
             phone = profiles.findByCodeIgnoreCase(who.code()).flatMap(p -> donors.findById(p.getDonorId())).map(Donor::getPhone).orElse("");
         }
-        return new Me(i.role(), i.code(), i.name(), i.email(), phone == null ? "" : phone, i.city(), donorId);
+        return new Me(i.role(), i.code(), i.name(), i.email(), phone == null ? "" : phone, i.city(), donorId, workCodeOf(who));
+    }
+
+    /** Only the institution account itself (not its staff) sees the work code, to hand it to its doctors or managers. */
+    private String workCodeOf(AccessToken.Claims who) {
+        if (!"HOSPITAL".equals(who.role()) && !"BANK".equals(who.role())) return null;
+        return places.findByKindAndCodeIgnoreCase(Place.Kind.valueOf(who.role()), who.code()).map(Place::getWorkCode).orElse(null);
     }
 
     @PutMapping

@@ -37,16 +37,13 @@ public class DirectoryController {
                 .filter(v -> region == null || region.equalsIgnoreCase(v.city())).toList();
     }
 
-    /** Hospitals list: blood banks only (a hospital does not get this list). */
+    /** Hospitals of the user's own region (a hospital or a bank sees all the hospitals of its region). */
     @GetMapping("/hospitals")
-    public List<PlaceView> hospitals(@RequestAttribute("access.claims") AccessToken.Claims who) {
-        if ("HOSPITAL".equals(who.role())) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "Not available to hospitals");
-        return view(Place.Kind.HOSPITAL, null);
-    }
+    public List<PlaceView> hospitals(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.HOSPITAL, regionOf(who)); }
 
-    /** Everybody who may read the directory sees ALL blood banks of Tunisia. */
+    /** Hospital and bank users see all the blood banks of their own region; a donor (no region here) sees all the blood banks of Tunisia. */
     @GetMapping("/banks")
-    public List<PlaceView> banks(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.BANK, null); }
+    public List<PlaceView> banks(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.BANK, regionOf(who)); }
 
     private String regionOf(AccessToken.Claims who) {
         Place.Kind k = "HOSPITAL".equals(who.role()) ? Place.Kind.HOSPITAL : "BANK".equals(who.role()) ? Place.Kind.BANK : null;

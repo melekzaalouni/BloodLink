@@ -27,9 +27,11 @@ public class PlacesImporter implements CommandLineRunner {
     private final PlaceRepository places;
     private final CredentialRepository credentials;
     private final PasswordHasher hasher;
+    private final WorkCodePolicy workCodes;
 
     public PlacesImporter(@Value("${bloodlink.access.places-file:}") String file, PlaceRepository places,
-            CredentialRepository credentials, PasswordHasher hasher) {
+            CredentialRepository credentials, PasswordHasher hasher, WorkCodePolicy workCodes) {
+        this.workCodes = workCodes;
         this.file = file; this.places = places; this.credentials = credentials; this.hasher = hasher;
     }
 
@@ -51,7 +53,9 @@ public class PlacesImporter implements CommandLineRunner {
                 log.warn("Places file: line for {} ignored (code, name, known city, valid e-mail and 8+ character password are required)", code); skipped++; continue;
             }
             if (places.findByKindAndCodeIgnoreCase(kind, code).isPresent()) { skipped++; continue; }
-            places.save(new Place(kind, code, name, city, xy[0], xy[1], email));
+            Place np = new Place(kind, code, name, city, xy[0], xy[1], email);
+            np.assignWorkCode(workCodes.newInstitutionCode());
+            places.save(np);
             credentials.save(new Credential(kind.name(), code, hasher.hash(pw)));
             added++;
         }

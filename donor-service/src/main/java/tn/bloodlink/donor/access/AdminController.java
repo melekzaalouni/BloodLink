@@ -35,11 +35,13 @@ public class AdminController {
     private final CredentialRepository credentials;
     private final PasswordHasher hasher;
     private final MailPort mail;
+    private final WorkCodePolicy workCodes;
     private int fails;
     private long lockedUntil;
 
     public AdminController(@Value("${bloodlink.access.admin-password:}") String adminPassword, @Value("${bloodlink.access.admin-email:}") String adminEmail, StaffMemberRepository staffRepo, AccessToken tokens, AccountRequestRepository requests,
-            PlaceRepository places, CredentialRepository credentials, PasswordHasher hasher, MailPort mail) {
+            PlaceRepository places, CredentialRepository credentials, PasswordHasher hasher, MailPort mail, WorkCodePolicy workCodes) {
+        this.workCodes = workCodes;
         this.adminPassword = adminPassword; this.adminEmail = adminEmail.strip(); this.staffRepo = staffRepo; this.tokens = tokens; this.requests = requests; this.places = places;
         this.credentials = credentials; this.hasher = hasher; this.mail = mail;
     }
@@ -76,7 +78,9 @@ public class AdminController {
         String code = prefix + n;
         boolean chosen = r.getPasswordHash() != null;
         String password = chosen ? null : hasher.temporary();
-        places.save(new Place(r.getKind(), code, r.getInstitutionName(), r.getCity(), xy[0], xy[1], r.getEmail()));
+        Place created = new Place(r.getKind(), code, r.getInstitutionName(), r.getCity(), xy[0], xy[1], r.getEmail());
+        created.assignWorkCode(workCodes.newInstitutionCode());
+        places.save(created);
         credentials.save(new Credential(r.getKind().name(), code, chosen ? r.getPasswordHash() : hasher.hash(password)));
         r.approve(code);
         requests.save(r);
@@ -84,7 +88,7 @@ public class AdminController {
                 ? "Votre compte est validé. Code : " + code + "\nConnectez-vous avec votre e-mail et le mot de passe choisi lors de la demande."
                 : "Code : " + code + "\nMot de passe provisoire : " + password + "\nChangez-le après la première connexion.");
         java.util.Map<String, Object> out = new java.util.HashMap<>();
-        out.put("code", code); out.put("email", r.getEmail()); out.put("role", r.getKind().name());
+        out.put("code", code); out.put("workCode", created.getWorkCode()); out.put("email", r.getEmail()); out.put("role", r.getKind().name());
         if (!chosen) out.put("initialPassword", password);
         return out;
     }

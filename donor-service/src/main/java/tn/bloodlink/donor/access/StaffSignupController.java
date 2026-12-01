@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/access")
 public class StaffSignupController {
     public record Institution(String code, String name, String city) { }
-    public record Signup(String kind, String placeCode, String name, String email, String password) { }
+    public record Signup(String kind, String placeCode, String name, String email, String password, String workCode) { }
     private static final int MAX_STAFF = 50;
     private final PlaceRepository places;
     private final StaffMemberRepository staff;
@@ -25,10 +25,11 @@ public class StaffSignupController {
     private final PasswordHasher hasher;
     private final AccountService accounts;
     private final boolean autoApprove;
+    private final WorkCodePolicy workCodes;
 
-    public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts,
+    public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts, WorkCodePolicy workCodes,
             @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
-        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.autoApprove = autoApprove;
+        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.autoApprove = autoApprove;
     }
 
     /** Names and cities of the validated institutions, so a person can pick theirs. No e-mail, no contact. */
@@ -49,6 +50,8 @@ public class StaffSignupController {
         if (pw.length() < 8 || pw.length() > 72) throw bad("password must have 8 to 72 characters");
         Place p = s.placeCode() == null ? null : places.findByKindAndCodeIgnoreCase(kind, s.placeCode().strip()).orElse(null);
         if (p == null) throw bad("unknown institution");
+        if (workCodes.tooManyFailures(p)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong work codes, wait a minute");
+        if (!workCodes.accepts(p, name, email, s.workCode())) { workCodes.recordFailure(p); throw new ResponseStatusException(HttpStatus.FORBIDDEN, "work code is not valid for this institution"); }
         if (accounts.emailTaken(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This e-mail already has an account");
         if (staff.countByRoleAndPlaceCodeIgnoreCase(kind.name(), p.getCode()) >= MAX_STAFF) throw new ResponseStatusException(HttpStatus.CONFLICT, "Staff limit reached");
         int n = 1;

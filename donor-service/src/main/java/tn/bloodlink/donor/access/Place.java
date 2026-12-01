@@ -28,6 +28,10 @@ public class Place {
     @Column(nullable = false)
     private String contactEmail;
 
+    /** Work code of the institution (see WorkCodePolicy). Null on rows created before this field existed; filled at startup. */
+    @Column(length = 30)
+    private String workCode;
+
     protected Place() {
     }
 
@@ -36,6 +40,8 @@ public class Place {
         this.latitude = latitude; this.longitude = longitude; this.contactEmail = contactEmail;
     }
 
+    public String getWorkCode() { return workCode; }
+    public void assignWorkCode(String workCode) { this.workCode = workCode; }
     public Long getId() { return id; }
     public Kind getKind() { return kind; }
     public String getCode() { return code; }
