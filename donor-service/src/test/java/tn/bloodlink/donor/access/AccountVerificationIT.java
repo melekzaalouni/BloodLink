@@ -38,7 +38,7 @@ class AccountVerificationIT {
         return mvc.perform(rb).andExpect(status().is(st)).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
     String form(String kind, String name, String city, String email) {
-        return "{\"kind\":\"" + kind + "\",\"institutionName\":\"" + name + "\",\"city\":\"" + city + "\",\"contactName\":\"Dr Test Responsable\",\"email\":\"" + email + "\",\"proofNumber\":\"RNE-12345\"}";
+        return "{\"kind\":\"" + kind + "\",\"institutionName\":\"" + name + "\",\"city\":\"" + city + "\",\"contactName\":\"Dr Test Responsable\",\"email\":\"" + email + "\",\"proofNumber\":\"RNE-12345\",\"password\":\"MotDePasseTest2026\"}";
     }
     String login(String role, String code, String email, String pw, int st) throws Exception {
         String b = P("/api/v1/access/login", null, "{\"role\":\"" + role + "\",\"code\":\"" + code + "\",\"email\":\"" + email + "\",\"password\":\"" + pw + "\"}", st);
@@ -74,7 +74,7 @@ class AccountVerificationIT {
         assertEquals("REJECTED", json(P("/api/v1/admin/requests/" + r2.get("id").asLong() + "/reject", admin, "{\"note\":\"preuve invalide\"}", 200)).get("status").asText());
         P("/api/v1/admin/requests/" + r2.get("id").asLong() + "/approve", admin, "", 409);
         JsonNode ok = json(P("/api/v1/admin/requests/" + r1.get("id").asLong() + "/approve", admin, "", 200));
-        String code = ok.get("code").asText(), pw = ok.get("initialPassword").asText();
+        String code = ok.get("code").asText(), pw = "MotDePasseTest2026"; assertFalse(ok.has("initialPassword"));
         assertEquals("H-2001", code); assertTrue(pw.length() >= 8);
         P("/api/v1/admin/requests/" + r1.get("id").asLong() + "/approve", admin, "", 409);
         P("/api/v1/access/requests", null, form("HOSPITAL", "Hopital Gabes Test", "Gabès", "autre@gabes.tn"), 409); // now an existing institution
