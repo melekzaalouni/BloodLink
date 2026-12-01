@@ -712,4 +712,4 @@ export function App() {
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;
-            }
+}
