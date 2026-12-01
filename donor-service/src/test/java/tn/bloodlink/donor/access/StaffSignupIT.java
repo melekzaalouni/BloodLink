@@ -54,7 +54,7 @@ class StaffSignupIT {
         return st == 200 ? json(b).get("token").asText() : null;
     }
     String su(String kind, String place, String name, String email, String pw) {
-        String wc = placeRepo.findAll().stream().filter(p -> p.getCode().equalsIgnoreCase(place)).findFirst().map(Place::getWorkCode).orElse("W-NONE0000");
+        String wc = placeRepo.findAll().stream().filter(p -> p.getCode().equalsIgnoreCase(place)).findFirst().map(Place::getWorkCode).orElse("NONE0000");
         return suWith(kind, place, name, email, pw, wc);
     }
     String suWith(String kind, String place, String name, String email, String pw, String workCode) {

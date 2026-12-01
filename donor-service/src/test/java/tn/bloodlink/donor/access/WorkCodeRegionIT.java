@@ -56,10 +56,11 @@ class WorkCodeRegionIT {
     @Test void workCodeRules() throws Exception {
         // every institution has a code
         String c1 = wc("HW-1"), c2 = wc("HW-2");
-        assertNotNull(c1); assertTrue(c1.matches("W-[A-Z0-9]{8}")); assertNotEquals(c1, c2);
+        assertNotNull(c1); assertTrue(c1.matches("[A-Z0-9]{8}")); assertNotEquals(c1, c2);
         // missing, wrong, other institution's code: refused (403), no account created
-        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", null), 403);
-        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", "W-WRONG123"), 403);
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", null), 400); // not 8 characters: refused before any check
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", "WRONG123"), 403);
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", "W-" + c1), 400); // 10 characters: wrong length
         P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", c2), 403);
         P("/api/v1/access/staff-signup", null, su("BANK", "HW-1", "d1@wc.tn", c1), 400); // hospital code does not exist as a bank
         // right code (case and spaces ignored) works, and the e-mail was not used by the failed tries
@@ -71,7 +72,7 @@ class WorkCodeRegionIT {
         String staff = om.readTree(P("/api/v1/access/login", null, "{\"role\":\"HOSPITAL\",\"email\":\"d1@wc.tn\",\"password\":\"MotDePasse2026\"}", 200)).get("token").asText();
         mvc.perform(get("/api/v1/access/me").header("Authorization", "Bearer " + staff)).andExpect(status().isOk()).andExpect(jsonPath("$.workCode").doesNotExist());
         // brute force: 5 wrong codes lock the institution for a minute, even the right code is refused meanwhile
-        for (int i = 0; i < 5; i++) P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "d2@wc.tn", "W-BAD0000" + i), 403);
+        for (int i = 0; i < 5; i++) P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "d2@wc.tn", "BAD0000" + i), 403);
         P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "d2@wc.tn", c2), 429);
         // another institution is not locked
         P("/api/v1/access/staff-signup", null, su("BANK", "BW-1", "m1@wc.tn", wc("BW-1")), 201);
@@ -91,5 +92,9 @@ class WorkCodeRegionIT {
         mvc.perform(get("/api/v1/directory/hospitals").header("Authorization", "Bearer " + bSousse)).andExpect(jsonPath("$", hasSize(2)));
         mvc.perform(get("/api/v1/directory/banks").header("Authorization", "Bearer " + bSousse)).andExpect(jsonPath("$", hasSize(1)));
         mvc.perform(get("/api/v1/directory/hospitals")).andExpect(status().isUnauthorized());
+        // ?region= lets a hospital or bank user list the registered establishments of any governorate
+        mvc.perform(get("/api/v1/directory/hospitals?region=Tunis").header("Authorization", "Bearer " + hSousse)).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(get("/api/v1/directory/banks?region=Tunis").header("Authorization", "Bearer " + hSousse)).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(get("/api/v1/directory/hospitals?region=Sfax").header("Authorization", "Bearer " + hSousse)).andExpect(jsonPath("$", hasSize(0)));
     }
 }

@@ -118,6 +118,23 @@ public class StatsController {
         out.put("people", people);
         out.put("requestsByStatus", count(brs.stream().map(r -> String.valueOf(r.getStatus()))));
         out.put("requestsByBloodType", count(brs.stream().map(BloodRequest::getBloodType)));
+        // trends over the last 12 months (all counted from the tables)
+        Map<String, Object> trends = new LinkedHashMap<>();
+        trends.put("newDonorsByMonth", months(ds.stream().map(Donor::getCreatedAt).toList(), 12));
+        trends.put("bloodRequestsByMonth", months(brs.stream().map(BloodRequest::getCreatedAt).toList(), 12));
+        trends.put("unitsRequestedByMonth", monthsSum(brs, 12));
+        trends.put("appointmentsByMonth", months(aps.stream().filter(a -> a.getScheduledAt() != null).map(a -> a.getScheduledAt().toInstant(ZoneOffset.UTC)).toList(), 12));
+        trends.put("appointmentsByWeekday", count(aps.stream().filter(a -> a.getScheduledAt() != null).map(a -> String.valueOf(a.getScheduledAt().getDayOfWeek().getValue()))));
+        trends.put("appointmentsByHour", count(aps.stream().filter(a -> a.getScheduledAt() != null).map(a -> String.format("%02d", a.getScheduledAt().getHour()))));
+        out.put("trends", trends);
+        // blood type: donors available now versus units asked by hospitals
+        Map<String, long[]> bt = new TreeMap<>();
+        for (Donor d : ds) { long[] v = bt.computeIfAbsent(String.valueOf(d.getBloodType()), k -> new long[4]); v[0]++; if (d.getLastDonation() == null || ChronoUnit.DAYS.between(d.getLastDonation(), today) >= 56) v[1]++; }
+        for (BloodRequest r : brs) { long[] v = bt.computeIfAbsent(String.valueOf(r.getBloodType()), k -> new long[4]); v[2]++; v[3] += r.getUnits(); }
+        out.put("bloodTypes", bt.entrySet().stream().map(e -> Map.of("type", e.getKey(), "donors", e.getValue()[0], "eligible", e.getValue()[1], "requests", e.getValue()[2], "units", e.getValue()[3])).toList());
+        out.put("appointmentsByStatus", count(aps.stream().map(a -> String.valueOf(a.getStatus()))));
+        out.put("staffByRole", count(sts.stream().filter(StaffMember::isActive).map(StaffMember::getRole)));
+        out.put("accountRequestsByStatus", count(reqs.stream().map(r -> String.valueOf(r.getStatus()))));
         out.put("unmatched", Map.of("bloodRequests", unmatchedRequests, "appointments", unmatchedAppointments));
         out.put("notAvailable", List.of("stock", "completedDonations"));
         return out;
@@ -139,11 +156,21 @@ public class StatsController {
     }
 
     /** The last 6 months, oldest first, zeros included. */
-    private static List<Count> months(List<Instant> at) {
+    private static List<Count> months(List<Instant> at) { return months(at, 6); }
+
+    private static List<Count> monthsSum(List<BloodRequest> rs, int n) {
+        YearMonth now = YearMonth.now(ZoneOffset.UTC);
+        Map<YearMonth, Long> by = rs.stream().filter(r -> r.getCreatedAt() != null).collect(Collectors.groupingBy(r -> YearMonth.from(r.getCreatedAt().atZone(ZoneOffset.UTC)), Collectors.summingLong(BloodRequest::getUnits)));
+        List<Count> out = new ArrayList<>();
+        for (int i = n - 1; i >= 0; i--) { YearMonth m = now.minusMonths(i); out.add(new Count(m.toString(), by.getOrDefault(m, 0L))); }
+        return out;
+    }
+
+    private static List<Count> months(List<Instant> at, int n) {
         YearMonth now = YearMonth.now(ZoneOffset.UTC);
         Map<YearMonth, Long> by = at.stream().filter(Objects::nonNull).collect(Collectors.groupingBy(i -> YearMonth.from(i.atZone(ZoneOffset.UTC)), Collectors.counting()));
         List<Count> out = new ArrayList<>();
-        for (int i = 5; i >= 0; i--) { YearMonth m = now.minusMonths(i); out.add(new Count(m.toString(), by.getOrDefault(m, 0L))); }
+        for (int i = n - 1; i >= 0; i--) { YearMonth m = now.minusMonths(i); out.add(new Count(m.toString(), by.getOrDefault(m, 0L))); }
         return out;
     }
 }

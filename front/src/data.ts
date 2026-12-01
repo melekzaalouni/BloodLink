@@ -1,3 +1,4 @@
+import { GOVS } from './regions';
 export const TYPES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 export const BLOOD_RE = /^(A|B|AB|O)[+-]$/;
 export const PHONE_RE = /^\+?[0-9]{8,15}$/;
@@ -16,11 +17,7 @@ export const seedStock: Stock[] = [];
 export const seedAppts: Appt[] = [];
 
 export type City = { n: string; lat: number; lon: number };
-export const CITIES: City[] = [
-    { n: 'Tunis', lat: 36.8065, lon: 10.1815 }, { n: 'Sousse', lat: 35.8256, lon: 10.6084 }, { n: 'Monastir', lat: 35.7643, lon: 10.8113 },
-    { n: 'Mahdia', lat: 35.5047, lon: 11.0622 }, { n: 'Sfax', lat: 34.7406, lon: 10.7603 }, { n: 'Kairouan', lat: 35.6781, lon: 10.0963 },
-    { n: 'Nabeul', lat: 36.4513, lon: 10.7357 }, { n: 'Bizerte', lat: 37.2744, lon: 9.8739 }, { n: 'Gabès', lat: 33.8815, lon: 10.0982 }, { n: 'Gafsa', lat: 34.425, lon: 8.7842 },
-];
+export const CITIES: City[] = GOVS.map(g => ({ n: g.n, lat: g.lat, lon: g.lon }));
 export const cityOf = (n?: string) => CITIES.find(c => c.n === n);
 export type Place = { code: string; name: string; city: string; email: string };
 export const seedHospitals: Place[] = [];
