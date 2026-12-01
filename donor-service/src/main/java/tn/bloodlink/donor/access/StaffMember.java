@@ -21,6 +21,9 @@ public class StaffMember {
     private String fullName;
     @Column(nullable = false)
     private String email;
+    /** ACTIVE or PENDING. Null (rows created before this field existed) means ACTIVE. */
+    @Column(length = 10)
+    private String status;
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -31,6 +34,14 @@ public class StaffMember {
         this.role = role; this.placeCode = placeCode; this.code = code; this.fullName = fullName; this.email = email;
     }
 
+    public StaffMember(String role, String placeCode, String code, String fullName, String email, String status) {
+        this(role, placeCode, code, fullName, email);
+        this.status = status;
+    }
+
+    public String getStatus() { return status == null ? "ACTIVE" : status; }
+    public boolean isActive() { return "ACTIVE".equals(getStatus()); }
+    public void activate() { this.status = "ACTIVE"; }
     public String getRole() { return role; }
     public String getPlaceCode() { return placeCode; }
     public String getCode() { return code; }
