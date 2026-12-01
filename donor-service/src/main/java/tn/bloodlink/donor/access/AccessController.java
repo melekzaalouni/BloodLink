@@ -31,12 +31,16 @@ public class AccessController {
 
     @PostMapping("/login")
     public LoginResponse login(@RequestBody LoginRequest r) {
-        if (r == null || r.role() == null || r.code() == null || r.email() == null || r.password() == null)
+        if (r == null || r.role() == null || r.email() == null || r.password() == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, code, email and password are required");
         String role = r.role().toUpperCase();
-        AccountService.Identity id = accounts.identity(role, r.code().trim(), r.email().trim()).orElseThrow(AccessController::bad);
+        String code = r.code() == null ? "" : r.code().trim();
+        if (code.isEmpty() && !role.equals("HOSPITAL") && !role.equals("BANK"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, code, email and password are required");
+        AccountService.Identity id = (code.isEmpty() ? accounts.byEmail(role, r.email().trim()) : accounts.identity(role, code, r.email().trim())).orElseThrow(AccessController::bad);
         Credential c = credentials.findByRoleAndCodeIgnoreCase(role, id.code()).orElseThrow(AccessController::bad);
         if (!hasher.matches(r.password(), c.getPasswordHash())) throw bad();
+        if (accounts.isPendingStaff(role, id.code())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account waiting for validation");
         return new LoginResponse(tokens.issue(role, id.code(), id.name()), role, id.code(), id.name(), id.city());
     }
 

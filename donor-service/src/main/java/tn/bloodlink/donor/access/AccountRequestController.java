@@ -9,13 +9,16 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/access/requests")
 public class AccountRequestController {
-    public record RequestForm(String kind, String institutionName, String city, String contactName, String email, String proofNumber) { }
+    public record RequestForm(String kind, String institutionName, String city, String contactName, String email, String proofNumber, String password) { }
     private static final int MAX_PENDING = 200;
     private final AccountRequestRepository requests;
     private final PlaceRepository places;
 
-    public AccountRequestController(AccountRequestRepository requests, PlaceRepository places) {
-        this.requests = requests; this.places = places;
+    private final AccountService accounts;
+    private final PasswordHasher hasher;
+
+    public AccountRequestController(AccountRequestRepository requests, PlaceRepository places, AccountService accounts, PasswordHasher hasher) {
+        this.requests = requests; this.places = places; this.accounts = accounts; this.hasher = hasher;
     }
 
     @PostMapping
@@ -31,10 +34,11 @@ public class AccountRequestController {
         if (proof.length() < 3 || proof.length() > 60) throw bad("proofNumber is required (3 to 60 characters)");
         if (f.city() == null || TunisianCities.find(f.city()).isEmpty()) throw bad("unknown city");
         if (places.findByKindAndNameIgnoreCase(kind, inst).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT, "This institution already has an account");
-        if (requests.existsByKindAndEmailIgnoreCaseAndStatus(kind, email, AccountRequest.Status.PENDING))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "A request for this e-mail is already waiting");
+        String pw = f.password() == null ? "" : f.password();
+        if (pw.length() < 8 || pw.length() > 72) throw bad("password must have 8 to 72 characters");
+        if (accounts.emailTaken(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This e-mail already has an account or a waiting request");
         if (requests.countByStatus(AccountRequest.Status.PENDING) >= MAX_PENDING) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many pending requests");
-        AccountRequest r = requests.save(new AccountRequest(kind, inst, f.city(), contact, email, proof));
+        AccountRequest r = requests.save(new AccountRequest(kind, inst, f.city(), contact, email, proof, hasher.hash(pw)));
         return Map.of("id", r.getId(), "status", r.getStatus().name());
     }
 

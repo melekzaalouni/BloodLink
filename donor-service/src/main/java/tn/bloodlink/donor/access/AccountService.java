@@ -16,9 +16,30 @@ public class AccountService {
     private final DonorLookupRepository donors;
 
     private final StaffMemberRepository staff;
+    private final AccountRequestRepository requests;
 
-    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors, StaffMemberRepository staff) {
-        this.places = places; this.profiles = profiles; this.donors = donors; this.staff = staff;
+    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors, StaffMemberRepository staff, AccountRequestRepository requests) {
+        this.places = places; this.profiles = profiles; this.donors = donors; this.staff = staff; this.requests = requests;
+    }
+
+    /** True when this e-mail already belongs to an institution, a staff member (active or pending) or a waiting request. */
+    public boolean emailTaken(String email) {
+        return places.existsByContactEmailIgnoreCase(email) || staff.existsByEmailIgnoreCase(email)
+                || requests.existsByEmailIgnoreCaseAndStatus(email, AccountRequest.Status.PENDING);
+    }
+
+    /** Login without a code, for hospitals and banks: the e-mail alone designates the account. Empty if none or ambiguous. */
+    public Optional<Identity> byEmail(String role, String email) {
+        if (!"HOSPITAL".equals(role) && !"BANK".equals(role)) return Optional.empty();
+        java.util.List<Place> ps = places.findByKindAndContactEmailIgnoreCase(Place.Kind.valueOf(role), email);
+        if (ps.size() == 1) return find(role, ps.get(0).getCode());
+        if (!ps.isEmpty()) return Optional.empty();
+        java.util.List<StaffMember> ss = staff.findByRoleAndEmailIgnoreCase(role, email);
+        return ss.size() == 1 ? find(role, ss.get(0).getCode()) : Optional.empty();
+    }
+
+    public boolean isPendingStaff(String role, String code) {
+        return staff.findByRoleAndCodeIgnoreCase(role, code).map(s -> !s.isActive()).orElse(false);
     }
 
     /** Empty when the code does not exist or the e-mail does not match. */
