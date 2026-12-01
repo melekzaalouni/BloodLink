@@ -4,7 +4,7 @@ import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
 import { LiveMap } from './LiveMap';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, requestAccount, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, AccountReq, Granted, StaffRow } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -128,17 +128,18 @@ const ROLES: Role[] = ['donor', 'hospital', 'bank'];
 function Login({ want }: { want?: Role }) {
     const { t } = useT(); const { acct, signIn, signOut } = useAuth();
     const [role, setRole] = useState<Role>(want || 'donor'); const [code, setCode] = useState(''); const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [forgot, setForgot] = useState(false); const [tmp, setTmp] = useState<string | null>(null); const [noAcc, setNoAcc] = useState(false);
-    const [bad, setBad] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
+    const [bad, setBad] = useState(false); const [pend, setPend] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
     if (acct) return <div style={{ maxWidth: 560 }}>
         <div className="bl-eyebrow">{t('lg_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: acct.name })}</h1>
         {want && want !== acct.role ? <p className="bl-sub">{t('lg_wrong')}</p> : <p className="bl-sub">{t('lg_already')}</p>}
         <Link className="bl-btn" to={SPACE[acct.role]}>{t('lg_open')}</Link>{' '}<button className="bl-btn ghost" onClick={signOut}>{t('logout')}</button>
     </div>;
+    const codeOptional = isLive && role !== 'donor';
     const submit = async () => {
-        const e: Record<string, string> = {}; if (!code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
-        setErrs(e); setBad(false); if (Object.keys(e).length) return;
+        const e: Record<string, string> = {}; if (!code.trim() && !codeOptional) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
+        setErrs(e); setBad(false); setPend(false); if (Object.keys(e).length) return;
         setBusy(true); const a = await login(role, code, email, pwd); setBusy(false);
-        if (a) signIn(a); else setBad(true);
+        if (a === 'pending') setPend(true); else if (a) signIn(a); else setBad(true);
     };
     const sendReset = async () => {
         const e: Record<string, string> = {}; if (!code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
@@ -153,16 +154,16 @@ function Login({ want }: { want?: Role }) {
             <p className="bl-sub">{want ? t('lg_need') : t('lg_sub')}</p>
             <div className="bl-tabs" role="tablist">{ROLES.map(r => <button key={r} role="tab" aria-selected={role === r} onClick={() => { setRole(r); setBad(false); setErrs({}); setReg(false); setForgot(false); setTmp(null); setNoAcc(false); }}>{t('lg_r_' + r)}</button>)}</div>
             {!reg ? <div className="bl-card">
-                <Field label={t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'donor' ? 'D-1001' : role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>
+                <Field label={codeOptional ? t('lg_codeOpt') : t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'donor' ? 'D-1001' : role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>
                 <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={email} onChange={x => setEmail(x.target.value)} /></Field>
                 {!forgot && <Field label={t('lg_pw')} err={errs.pwd}><input type="password" dir="ltr" value={pwd} onChange={x => setPwd(x.target.value)} autoComplete="current-password" /></Field>}
                 {!forgot ? <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('lg_btn')}</button>
                     : <button className="bl-btn" disabled={busy} onClick={sendReset}>{busy ? t('wait') : t('lg_sendNew')}</button>}
-                <div style={{ marginTop: 16 }}>{bad && !forgot && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText')}</Notice>}
+                <div style={{ marginTop: 16 }}>{pend && !forgot && <Notice tone="bad" title={t('lg_pendTitle')}>{t('lg_pendText')}</Notice>}{bad && !forgot && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText')}</Notice>}
                     {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
                     {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
-                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p>}
+                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to={'/inscription?type=' + role}>{t('su_link')}</Link><br /><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p>}
             </div> : <div>
                 <DonorForm onCreated={setCreated} />
                 {created && <p style={{ marginTop: 14 }}><button className="bl-btn" onClick={() => enterNew(created)}>{t('lg_enter')}</button></p>}
@@ -447,18 +448,33 @@ function Hopital() {
 
 /* ---------- Demande de compte (hôpital / banque), administrateur, équipe ---------- */
 const emailOk = (e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e.trim());
+const serverFieldErrs = (body: any, t: (k: string) => string): Record<string, string> => {
+    const m = typeof body?.message === 'string' ? body.message.toLowerCase() : '';
+    const e: Record<string, string> = {};
+    if (!m) return e;
+    if (m.includes('password')) e.password = t('su_e_pwLen');
+    if (m.includes('email')) e.email = t('fe_email');
+    if (m.includes('city')) e.city = t('fe_city');
+    if (m.includes('institutionname')) e.institutionName = t('ra_e_inst');
+    if (m.includes('contactname')) e.contactName = t('ra_e_contact');
+    if (m.includes('proofnumber')) e.proofNumber = t('ra_e_proof');
+    return e;
+};
 function RequestAccountPage() {
     const { t } = useT();
-    const empty = { kind: 'hospital', institutionName: '', city: '', contactName: '', email: '', proofNumber: '' };
-    const [f, setF] = useState(empty); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [out, setOut] = useState<'' | 'ok' | 'dup' | 'bad' | 'down'>('');
+    const empty = { kind: 'hospital', institutionName: '', city: '', contactName: '', email: '', proofNumber: '', password: '', password2: '' };
+    const [f, setF] = useState(empty); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [out, setOut] = useState<'' | 'ok' | 'dup' | 'bad' | 'srv' | 'down'>('');
     const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setOut(''); };
     const send = async () => {
         const e: Record<string, string> = {};
         if (f.institutionName.trim().length < 3) e.institutionName = t('ra_e_inst'); if (!f.city) e.city = t('fe_city'); if (f.contactName.trim().length < 3) e.contactName = t('ra_e_contact');
         if (!emailOk(f.email)) e.email = t('fe_email'); if (f.proofNumber.trim().length < 3) e.proofNumber = t('ra_e_proof');
+        if (f.password.length < 8) e.password = t('su_e_pw'); else if (f.password.length > 72) e.password = t('su_e_pwMax'); else if (f.password !== f.password2) e.password2 = t('su_e_pw2');
         setErrs(e); setOut(''); if (Object.keys(e).length) return;
-        setBusy(true); const r = await requestAccount({ ...f, kind: f.kind.toUpperCase() }); setBusy(false);
-        setOut(r.status === 201 ? 'ok' : r.status === 409 ? 'dup' : r.status === 0 ? 'down' : 'bad'); if (r.status === 201) setF(empty);
+        setBusy(true); const r = await requestAccount({ kind: f.kind.toUpperCase(), institutionName: f.institutionName, city: f.city, contactName: f.contactName, email: f.email, proofNumber: f.proofNumber, password: f.password }); setBusy(false);
+        if (r.status === 201) { setOut('ok'); setF(empty); return; }
+        if (r.status === 409) { setOut('dup'); return; } if (r.status === 0) { setOut('down'); return; }
+        const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv');
     };
     return <div style={{ maxWidth: 620 }}>
         <div className="bl-eyebrow">{t('ra_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('ra_title')}</h1><p className="bl-sub">{t('ra_sub')}</p>
@@ -469,12 +485,15 @@ function RequestAccountPage() {
             <Field label={t('ra_contact')} err={errs.contactName}><input value={f.contactName} maxLength={120} onChange={x => set('contactName', x.target.value)} /></Field>
             <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={f.email} maxLength={150} onChange={x => set('email', x.target.value)} /></Field>
             <Field label={t('ra_proof')} err={errs.proofNumber}><input dir="ltr" value={f.proofNumber} maxLength={60} onChange={x => set('proofNumber', x.target.value)} /></Field>
+            <div className="bl-row2"><Field label={t('su_pw')} err={errs.password}><input type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={x => set('password', x.target.value)} /></Field>
+            <Field label={t('su_pw2')} err={errs.password2}><input type="password" dir="ltr" autoComplete="new-password" value={f.password2} onChange={x => set('password2', x.target.value)} /></Field></div>
             <p className="bl-small">{t('ra_note')}</p>
             <p style={{ marginTop: 14 }}><button className="bl-btn" disabled={busy} onClick={send}>{busy ? t('wait') : t('ra_send')}</button></p>
             <div style={{ marginTop: 14 }}>
                 {out === 'ok' && <Notice tone="ok" title={t('ra_okTitle')}>{t('ra_okText')}</Notice>}
                 {out === 'dup' && <Notice tone="bad" title={t('ra_dupTitle')}>{t('ra_dupText')}</Notice>}
                 {out === 'bad' && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
+                {out === 'srv' && <Notice tone="bad" title={t('e_srvTitle')}>{t('e_srvText')}</Notice>}
                 {out === 'down' && <Down />}
             </div>
         </div>
@@ -482,21 +501,99 @@ function RequestAccountPage() {
     </div>;
 }
 
+function StaffSignupPage() {
+    const { t } = useT();
+    const q = typeof window !== 'undefined' ? new URLSearchParams((window.location.hash.split('?')[1] || window.location.search.replace(/^\?/, ''))).get('type') : null;
+    const empty = { kind: q === 'bank' ? 'bank' : 'hospital', placeCode: '', name: '', email: '', password: '', password2: '' };
+    const [f, setF] = useState(empty); const [list, setList] = useState<Institution[] | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
+    const [out, setOut] = useState<'' | 'wait' | 'active' | 'dup' | 'bad' | 'srv' | 'down'>('');
+    useEffect(() => { setList(null); listInstitutions(f.kind.toUpperCase() as 'HOSPITAL' | 'BANK').then(r => setList(r.status === 200 ? r.body : [])); }, [f.kind]);
+    const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setOut(''); };
+    const send = async () => {
+        const e: Record<string, string> = {};
+        if (!f.placeCode) e.placeCode = t('su_e_place'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
+        if (f.password.length < 8) e.password = t('su_e_pw'); else if (f.password.length > 72) e.password = t('su_e_pwMax'); else if (f.password !== f.password2) e.password2 = t('su_e_pw2');
+        setErrs(e); setOut(''); if (Object.keys(e).length) return;
+        setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password }); setBusy(false);
+        if (r.status === 201) { setOut(r.body?.status === 'ACTIVE' ? 'active' : 'wait'); setF({ ...empty, kind: f.kind }); } else if (r.status === 409) setOut('dup'); else if (r.status === 0) setOut('down'); else { const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv'); }
+    };
+    return <div style={{ maxWidth: 620 }}>
+        <div className="bl-eyebrow">{t('ra_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('su_title')}</h1><p className="bl-sub">{t('su_sub')}</p>
+        <div className="bl-card" style={{ marginTop: 18 }}>
+            <Field label={t('ra_kind')}><select value={f.kind} onChange={x => setF({ ...f, kind: x.target.value, placeCode: '' })}><option value="hospital">{t('ra_k_hospital')}</option><option value="bank">{t('ra_k_bank')}</option></select></Field>
+            <Field label={t('su_place')} err={errs.placeCode}><select value={f.placeCode} onChange={x => set('placeCode', x.target.value)}><option value="">{list === null ? t('loading') : t('su_placePick')}</option>{(list || []).map(p => <option key={p.code} value={p.code}>{p.name} · {t('c_' + p.city)}</option>)}</select></Field>
+            {list !== null && list.length === 0 && <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_noPlace')}</p>}
+            <Field label={t('tm_name')} err={errs.name}><input value={f.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field>
+            <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={f.email} maxLength={150} onChange={x => set('email', x.target.value)} /></Field>
+            <div className="bl-row2"><Field label={t('su_pw')} err={errs.password}><input type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={x => set('password', x.target.value)} /></Field>
+            <Field label={t('su_pw2')} err={errs.password2}><input type="password" dir="ltr" autoComplete="new-password" value={f.password2} onChange={x => set('password2', x.target.value)} /></Field></div>
+            <p className="bl-small">{t('su_note')}</p>
+            <p style={{ marginTop: 14 }}><button className="bl-btn" disabled={busy} onClick={send}>{busy ? t('wait') : t('su_send')}</button></p>
+            <div style={{ marginTop: 14 }}>
+                {out === 'wait' && <Notice tone="ok" title={t('su_okTitle')}>{t('su_okText')}</Notice>}
+                {out === 'active' && <Notice tone="ok" title={t('su_okTitle')}>{t('su_okActive')}</Notice>}
+                {out === 'dup' && <Notice tone="bad" title={t('su_dupTitle')}>{t('su_dupText')}</Notice>}
+                {out === 'bad' && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
+                {out === 'srv' && <Notice tone="bad" title={t('e_srvTitle')}>{t('e_srvText')}</Notice>}
+                {out === 'down' && <Down />}
+            </div>
+        </div>
+        <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to="/connexion">{t('ra_back')}</Link></p>
+    </div>;
+}
+
+function Bars({ rows, tr }: { rows: Cnt[]; tr?: (k: string) => string }) {
+    const mx = Math.max(1, ...rows.map(r => r.count));
+    return <div className="bl-bars">{rows.map(r => <div className="bl-bar" key={r.key}><span dir="auto">{tr ? tr(r.key) : r.key}</span><span><i style={{ width: Math.max(1, Math.round(100 * r.count / mx)) + '%' }} /></span><em dir="ltr">{r.count}</em></div>)}</div>;
+}
+function StatsView({ tab, s }: { tab: string; s: Stats | null }) {
+    const { t } = useT(); const fd = useFmt();
+    if (!s) return <p className="bl-muted">{t('loading')}</p>;
+    const T = s.totals; const city = (c: string) => { const x = t('c_' + c); return x === 'c_' + c ? c : x; };
+    const kpi = (k: string, v: number) => <div className="bl-kpi" key={k}><b dir="ltr">{v}</b><span>{t('as_k_' + k)}</span></div>;
+    if (tab === 'over') return <div>
+        <p className="bl-small" style={{ marginTop: 12 }}>{t('as_asof', { d: fd(s.generatedAt) })}</p>
+        <h3 style={{ margin: '14px 0 0' }}>{t('as_h_people')}</h3><div className="bl-kpis">{['donors', 'donorsWithAccount', 'donorsEligibleToday', 'staffActive'].map(k => kpi(k, T[k]))}</div>
+        <h3 style={{ margin: '18px 0 0' }}>{t('as_h_inst')}</h3><div className="bl-kpis">{['hospitals', 'banks', 'institutionRequestsPending', 'staffPending'].map(k => kpi(k, T[k]))}</div>
+        <h3 style={{ margin: '18px 0 0' }}>{t('as_h_act')}</h3><div className="bl-kpis">{['bloodRequests', 'unitsRequested', 'appointmentsBooked', 'appointmentsCancelled'].map(k => kpi(k, T[k]))}</div>
+        {s.requestsByBloodType.length > 0 && <><h3 style={{ margin: '18px 0 0' }}>{t('as_reqType')}</h3><Bars rows={s.requestsByBloodType} /></>}
+        <p className="bl-small" style={{ marginTop: 14 }}>{t('as_na')}{s.unmatched.bloodRequests + s.unmatched.appointments > 0 ? ' ' + t('as_unm', { n: s.unmatched.bloodRequests + s.unmatched.appointments }) : ''}</p>
+    </div>;
+    const num = (v: any) => <td className="num" dir="ltr">{v}</td>;
+    if (tab === 'reg') return s.regions.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('f_city')}</th><th className="num">{t('as_c_donors')}</th><th className="num">{t('as_c_hos')}</th><th className="num">{t('as_c_ban')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_req')}</th><th className="num">{t('as_c_units')}</th><th className="num">{t('as_c_appt')}</th></tr></thead>
+        <tbody>{s.regions.map(r => <tr key={r.city}><td><b>{city(r.city)}</b></td>{num(r.donors)}{num(r.hospitals)}{num(r.banks)}{num(r.staff)}{num(r.bloodRequests)}{num(r.unitsRequested)}{num(r.appointmentsBooked)}</tr>)}</tbody></table></div>;
+    if (tab === 'hos') return s.hospitals.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('as_c_name')}</th><th>{t('f_city')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_req')}</th><th className="num">{t('as_c_units')}</th></tr></thead>
+        <tbody>{s.hospitals.map(h => <tr key={h.code}><td><b>{h.name}</b><br /><span className="bl-small" dir="ltr">{h.code}</span></td><td>{city(h.city)}</td>{num(h.staff)}{num(h.bloodRequests)}{num(h.unitsRequested)}</tr>)}</tbody></table></div>;
+    if (tab === 'ban') return s.banks.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('as_c_name')}</th><th>{t('f_city')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_appt')}</th><th className="num">{t('as_c_cancel')}</th></tr></thead>
+        <tbody>{s.banks.map(h => <tr key={h.code}><td><b>{h.name}</b><br /><span className="bl-small" dir="ltr">{h.code}</span></td><td>{city(h.city)}</td>{num(h.staff)}{num(h.appointmentsBooked)}{num(h.appointmentsCancelled)}</tr>)}</tbody></table></div>;
+    const P = s.people;
+    return <div>
+        <h3 style={{ margin: '14px 0 0' }}>{t('as_bt')}</h3>{P.donorsByBloodType.length ? <Bars rows={P.donorsByBloodType} /> : <p className="bl-muted">{t('as_none')}</p>}
+        <h3 style={{ margin: '4px 0 0' }}>{t('as_byCity')}</h3>{P.donorsByCity.length ? <Bars rows={P.donorsByCity} tr={city} /> : <p className="bl-muted">{t('as_none')}</p>}
+        {P.donorsWithoutCity > 0 && <p className="bl-small">{t('as_noCity', { n: P.donorsWithoutCity })}</p>}
+        <h3 style={{ margin: '14px 0 0' }}>{t('as_month')}</h3><Bars rows={P.newDonorsByMonth} />
+        <p className="bl-small">{t('as_privacy')}</p>
+    </div>;
+}
+
 function AdminPage() {
     const { t } = useT(); const fd = useFmt();
-    const [on, setOn] = useState(adminLoggedIn()); const [pw, setPw] = useState(''); const [bad, setBad] = useState<'' | 'wrong' | 'off' | 'lock' | 'down'>(''); const [busy, setBusy] = useState(false);
+    const [on, setOn] = useState(adminLoggedIn()); const [pw, setPw] = useState(''); const [aem, setAem] = useState(''); const [bad, setBad] = useState<'' | 'wrong' | 'off' | 'lock' | 'down'>(''); const [busy, setBusy] = useState(false);
     const [rows, setRows] = useState<AccountReq[] | null>(null); const [granted, setGranted] = useState<(Granted & { name: string }) | null>(null); const [fail, setFail] = useState(false);
-    const [rej, setRej] = useState<number | null>(null); const [note, setNote] = useState('');
-    const load = () => adminList().then(r => { if (r.status === 200) { setRows(r.body); setFail(false); } else if (r.status === 401 || r.status === 403) { adminLogout(); setOn(false); } else setFail(true); });
+    const [rej, setRej] = useState<number | null>(null); const [note, setNote] = useState(''); const [stf, setStf] = useState<AdminStaffRow[]>([]); const [stats, setStats] = useState<Stats | null>(null); const [tab, setTab] = useState('over');
+    const load = () => { adminStats().then(r => { if (r.status === 200) setStats(r.body); }); adminStaff().then(r => { if (r.status === 200) setStf(r.body); }); return adminList().then(r => { if (r.status === 200) { setRows(r.body); setFail(false); } else if (r.status === 401 || r.status === 403) { adminLogout(); setOn(false); } else setFail(true); }); };
     useEffect(() => { if (on) load(); }, [on]);
-    const enter = async () => { setBusy(true); const s = await adminLogin(pw); setBusy(false); setPw(''); if (s === 200) { setBad(''); setOn(true); } else setBad(s === 503 ? 'off' : s === 429 ? 'lock' : s === 0 ? 'down' : 'wrong'); };
+    const enter = async () => { setBusy(true); const s = await adminLogin(aem, pw); setBusy(false); setPw(''); if (s === 200) { setBad(''); setOn(true); } else setBad(s === 503 ? 'off' : s === 429 ? 'lock' : s === 0 ? 'down' : 'wrong'); };
     const approve = async (r: AccountReq) => { setBusy(true); const x = await adminApprove(r.id); setBusy(false); if (x.status === 200) { setGranted({ ...x.body, name: r.institutionName }); load(); } else setFail(true); };
+    const stApprove = async (c: string) => { setBusy(true); const x = await adminStaffApprove(c); setBusy(false); if (x.status === 200) load(); else setFail(true); };
+    const stRemove = async (c: string) => { setBusy(true); const x = await adminStaffRemove(c); setBusy(false); if (x.status === 200) load(); else setFail(true); };
     const reject = async (r: AccountReq) => { setBusy(true); const x = await adminReject(r.id, note); setBusy(false); setRej(null); setNote(''); if (x.status === 200) load(); else setFail(true); };
     if (!on) return <div style={{ maxWidth: 460 }}>
         <div className="bl-eyebrow">{t('ad_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('ad_title')}</h1><p className="bl-sub">{t('ad_loginSub')}</p>
         <div className="bl-card" style={{ marginTop: 18 }}>
-            <Field label={t('lg_pw')}><input type="password" autoComplete="current-password" value={pw} onChange={x => { setPw(x.target.value); setBad(''); }} onKeyDown={x => { if (x.key === 'Enter' && pw) enter(); }} /></Field>
-            <p style={{ marginTop: 14 }}><button className="bl-btn" disabled={busy || !pw} onClick={enter}>{t('lg_btn')}</button></p>
+            <Field label={t('f_email')}><input type="email" dir="ltr" autoComplete="username" value={aem} onChange={x => { setAem(x.target.value); setBad(''); }} /></Field>
+            <Field label={t('lg_pw')}><input type="password" autoComplete="current-password" value={pw} onChange={x => { setPw(x.target.value); setBad(''); }} onKeyDown={x => { if (x.key === 'Enter' && pw && aem) enter(); }} /></Field>
+            <p style={{ marginTop: 14 }}><button className="bl-btn" disabled={busy || !pw || !aem} onClick={enter}>{t('lg_btn')}</button></p>
             <div style={{ marginTop: 14 }}>{bad === 'wrong' && <Notice tone="bad" title={t('ad_wrong')} />}{bad === 'off' && <Notice tone="bad" title={t('ad_off')} />}{bad === 'lock' && <Notice tone="bad" title={t('ad_lock')} />}{bad === 'down' && <Down />}</div>
         </div>
     </div>;
@@ -508,9 +605,10 @@ function AdminPage() {
             <span className="bl-small" style={{ display: 'block' }}>{t('ad_grantedText')}</span>
             <span style={{ display: 'block', marginTop: 8 }}>{t('lg_code')} : <b dir="ltr">{granted.code}</b></span>
             <span style={{ display: 'block' }}>{t('ra_email')} : <b dir="ltr">{granted.email}</b></span>
-            <span style={{ display: 'block' }}>{t('lg_pw')} : <b dir="ltr">{granted.initialPassword}</b></span></Notice></div>}
+            {granted.initialPassword ? <span style={{ display: 'block' }}>{t('lg_pw')} : <b dir="ltr">{granted.initialPassword}</b></span> : <span className="bl-small" style={{ display: 'block', marginTop: 6 }}>{t('ad_ownPw')}</span>}</Notice></div>}
         {fail && <Down />}
-        {!rows ? <p className="bl-muted">{t('loading')}</p> : <>
+        <div className="bl-tabs bl-tabs-wrap" role="tablist">{[['over', t('as_over')], ['reg', t('as_reg')], ['hos', t('as_hos')], ['ban', t('as_ban')], ['peo', t('as_peo')], ['req', t('as_req') + (pend.length + stf.filter(s => s.status === 'PENDING').length ? ' (' + (pend.length + stf.filter(s => s.status === 'PENDING').length) + ')' : '')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab !== 'req' ? <StatsView tab={tab} s={stats} /> : !rows ? <p className="bl-muted">{t('loading')}</p> : <>
             <h3 style={{ margin: '18px 0 8px' }}>{t('ad_pending', { n: pend.length })}</h3>
             {pend.length === 0 ? <p className="bl-muted">{t('ad_none')}</p> : <ul className="bl-hist">{pend.map(r => <li key={r.id} style={{ display: 'block' }}>
                 <b>{r.institutionName}</b> <span className="bl-bt">{t(r.kind === 'HOSPITAL' ? 'ra_k_hospital' : 'ra_k_bank')}</span>
@@ -519,6 +617,12 @@ function AdminPage() {
                 {rej === r.id ? <div style={{ marginTop: 8 }}><Field label={t('ad_noteLabel')}><input value={note} maxLength={300} onChange={x => setNote(x.target.value)} /></Field>
                     <button className="bl-btn sm" disabled={busy} onClick={() => reject(r)}>{t('ad_confirmReject')}</button>{' '}<button className="bl-btn ghost sm" onClick={() => setRej(null)}>{t('ad_cancel')}</button></div>
                     : <div style={{ marginTop: 8 }}><button className="bl-btn sm" disabled={busy} onClick={() => approve(r)}>{t('ad_approve')}</button>{' '}<button className="bl-btn ghost sm" onClick={() => { setRej(r.id); setNote(''); }}>{t('ad_reject')}</button></div>}
+            </li>)}</ul>}
+            <h3 style={{ margin: '22px 0 8px' }}>{t('ad_staffPend', { n: stf.filter(s => s.status === 'PENDING').length })}</h3>
+            {stf.filter(s => s.status === 'PENDING').length === 0 ? <p className="bl-muted">{t('ad_staffNone')}</p> : <ul className="bl-hist">{stf.filter(s => s.status === 'PENDING').map(s => <li key={s.code} style={{ display: 'block' }}>
+                <b>{s.name}</b> <span className="bl-bt">{t(s.role === 'HOSPITAL' ? 'ra_k_hospital' : 'ra_k_bank')}</span>
+                <div className="bl-small">{s.placeName} · <bdi dir="ltr">{s.email}</bdi> · {fd(s.createdAt)}</div>
+                <div style={{ marginTop: 8 }}><button className="bl-btn sm" disabled={busy} onClick={() => stApprove(s.code)}>{t('ad_approve')}</button>{' '}<button className="bl-btn ghost sm" disabled={busy} onClick={() => stRemove(s.code)}>{t('ad_reject')}</button></div>
             </li>)}</ul>}
             {done.length > 0 && <><h3 style={{ margin: '22px 0 8px' }}>{t('ad_done')}</h3>
                 <ul className="bl-hist">{done.map(r => <li key={r.id}><span className={'bl-bt ' + (r.status === 'APPROVED' ? 'bl-ok' : '')}>{t(r.status === 'APPROVED' ? 'ad_approved' : 'ad_rejected')}</span><span><b>{r.institutionName}</b> · {t('c_' + r.city)}{r.placeCode ? <> · <bdi dir="ltr">{r.placeCode}</bdi></> : null}{r.note ? <><br /><span className="bl-muted">{r.note}</span></> : null}</span></li>)}</ul></>}
@@ -538,6 +642,7 @@ function Team() {
         if (r.status === 201) { setGranted(r.body); setName(''); setEmail(''); load(); } else setMsg(r.status === 409 ? 'dup' : r.status === 0 ? 'down' : 'bad');
     };
     const revoke = async (c: string) => { await teamRevoke(c); load(); };
+    const validate = async (c: string) => { await teamApprove(c); load(); };
     return <div style={{ maxWidth: 640 }}>
         <p className="bl-small" style={{ marginBottom: 14 }}>{t('tm_intro')}</p>
         <div className="bl-card">
@@ -555,7 +660,7 @@ function Team() {
         </div>
         <h3 style={{ margin: '20px 0 8px' }}>{t('tm_list')}</h3>
         {!rows ? <p className="bl-muted">{t('loading')}</p> : rows.length === 0 ? <p className="bl-muted">{t('tm_none')}</p> :
-            <ul className="bl-hist">{rows.map(s => <li key={s.code}><span className="bl-bt" dir="ltr">{s.code}</span><span style={{ flex: 1 }}><b>{s.name}</b><br /><span className="bl-muted" dir="ltr">{s.email}</span></span><button className="bl-btn ghost sm" onClick={() => revoke(s.code)}>{t('tm_remove')}</button></li>)}</ul>}
+            <ul className="bl-hist">{rows.map(s => <li key={s.code}><span className="bl-bt" dir="ltr">{s.code}</span><span style={{ flex: 1 }}><b>{s.name}</b><br /><span className="bl-muted" dir="ltr">{s.email}</span>{s.status === 'PENDING' ? <><br /><span className="bl-small">{t('tm_pending')}</span></> : null}</span>{s.status === 'PENDING' && <button className="bl-btn sm" onClick={() => validate(s.code)}>{t('ad_approve')}</button>}<button className="bl-btn ghost sm" onClick={() => revoke(s.code)}>{t('tm_remove')}</button></li>)}</ul>}
     </div>;
 }
 function useIsManager() { const [m, setM] = useState(false); useEffect(() => { teamList().then(r => setM(r.status === 200)); }, []); return m; }
@@ -619,7 +724,7 @@ export function App() {
             </div>
         </header>
         <main className="bl-wrap">
-            <Routes><Route path="/" element={<Home />} /><Route path="/connexion" element={<Login />} /><Route path="/demande" element={<RequestAccountPage />} /><Route path="/admin" element={<AdminPage />} /><Route path="/donneur" element={<Guard role="donor"><Donneur /></Guard>} /><Route path="/hopital" element={<Guard role="hospital"><Hopital /></Guard>} /><Route path="/banque" element={<Guard role="bank"><Banque /></Guard>} /></Routes>
+            <Routes><Route path="/" element={<Home />} /><Route path="/connexion" element={<Login />} /><Route path="/demande" element={<RequestAccountPage />} /><Route path="/inscription" element={<StaffSignupPage />} /><Route path="/admin" element={<AdminPage />} /><Route path="/donneur" element={<Guard role="donor"><Donneur /></Guard>} /><Route path="/hopital" element={<Guard role="hospital"><Hopital /></Guard>} /><Route path="/banque" element={<Guard role="bank"><Banque /></Guard>} /></Routes>
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;

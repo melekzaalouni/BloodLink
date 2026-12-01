@@ -205,3 +205,17 @@ select{font:inherit}
 @media(max-width:700px){.bl-live{height:380px}}
 .bl-mapcols{grid-template-columns:minmax(300px,1.3fr) 1fr}
 @media(max-width:700px){.bl-mapcols{grid-template-columns:1fr}}
+
+/* Administration : statistiques */
+.bl-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin:12px 0 4px}
+.bl-kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.bl-kpi b{display:block;font-size:28px;line-height:1.1;color:var(--ink)}
+.bl-kpi span{font-size:13px;color:var(--sub)}
+.bl-bars{display:grid;gap:8px;margin:8px 0 18px}
+.bl-bar{display:grid;grid-template-columns:minmax(70px,150px) 1fr 44px;gap:10px;align-items:center;font-size:14px}
+.bl-bar i{display:block;height:10px;border-radius:6px;background:var(--b1);min-width:2px}
+.bl-bar em{font-style:normal;text-align:end;color:var(--sub)}
+.bl-scroll{overflow-x:auto}
+.bl-tbl td.num,.bl-tbl th.num{text-align:end}
+
+.bl-tabs-wrap{flex-wrap:wrap;gap:0 20px;overflow-x:visible}

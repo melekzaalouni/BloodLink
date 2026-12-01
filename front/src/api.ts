@@ -135,7 +135,7 @@ async function liveSignup(body: any): Promise<Res> {
     const p = await acc('POST', '/api/v1/access/donor-profiles', { donorId: r.body.id, city, password });
     if (p.status !== 201) return done('POST', '/api/v1/donors', t0, { status: p.status === 0 ? 0 : 400, fields: { password: 'x' } });
     const a = await liveLogin('donor', p.body.code, donor.email, password);
-    return done('POST', '/api/v1/donors', t0, { status: 201, body: { ...r.body, code: p.body.code, city: a?.city || city } });
+    return done('POST', '/api/v1/donors', t0, { status: 201, body: { ...r.body, code: p.body.code, city: (a && a !== 'pending' ? a.city : '') || city } });
 }
 export const call = (method: string, path: string, body?: any) => (cfg.mode === 'demo' ? demo(method, path, body) : method === 'POST' && path === '/api/v1/donors' ? liveSignup(body) : live(method, path, body));
 
@@ -172,14 +172,15 @@ async function acc(method: string, path: string, body?: any): Promise<{ status: 
     } catch { return { status: 0 }; }
 }
 const toAccount = (me: any): Account => ({ role: String(me.role).toLowerCase() as Role, code: me.code, name: me.name, email: me.email, city: me.city, donorId: me.donorId ?? undefined });
-async function liveLogin(role: Role, code: string, email: string, password: string): Promise<Account | null> {
+async function liveLogin(role: Role, code: string, email: string, password: string): Promise<Account | 'pending' | null> {
     const r = await acc('POST', '/api/v1/access/login', { role: role.toUpperCase(), code: code.trim(), email: email.trim(), password });
+    if (r.status === 403) return 'pending';
     if (r.status !== 200 || !r.body?.token) return null;
     try { sessionStorage.setItem(TOK, r.body.token); } catch { /* rien */ }
     const me = await acc('GET', '/api/v1/access/me');
     return me.status === 200 ? toAccount(me.body) : null;
 }
-export async function login(role: Role, code: string, email: string, password: string): Promise<Account | null> {
+export async function login(role: Role, code: string, email: string, password: string): Promise<Account | 'pending' | null> {
     if (isLive) return liveLogin(role, code, email, password);
     await wait(250);
     const a = await accountOf(role, code);
@@ -271,17 +272,28 @@ async function adm(method: string, path: string, body?: any): Promise<{ status: 
     } catch { return { status: 0 }; }
 }
 export type AccountReq = { id: number; kind: 'HOSPITAL' | 'BANK'; institutionName: string; city: string; contactName: string; email: string; proofNumber: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; note?: string; placeCode?: string; createdAt: string };
-export type Granted = { code: string; initialPassword: string; email: string };
-export type StaffRow = { code: string; name: string; email: string };
-export const requestAccount = (f: { kind: string; institutionName: string; city: string; contactName: string; email: string; proofNumber: string }) => acc('POST', '/api/v1/access/requests', f);
-export async function adminLogin(password: string): Promise<number> {
-    const r = await adm('POST', '/api/v1/access/admin/login', { password });
+export type Granted = { code: string; initialPassword?: string; email: string };
+export type StaffRow = { code: string; name: string; email: string; status: 'ACTIVE' | 'PENDING' };
+export type AdminStaffRow = StaffRow & { role: 'HOSPITAL' | 'BANK'; placeCode: string; placeName: string; createdAt: string };
+export type Institution = { code: string; name: string; city: string };
+export const requestAccount = (f: { kind: string; institutionName: string; city: string; contactName: string; email: string; proofNumber: string; password: string }) => acc('POST', '/api/v1/access/requests', f);
+export const listInstitutions = (kind: 'HOSPITAL' | 'BANK') => acc('GET', '/api/v1/access/institutions?kind=' + kind);
+export const staffSignup = (f: { kind: string; placeCode: string; name: string; email: string; password: string }) => acc('POST', '/api/v1/access/staff-signup', f);
+export async function adminLogin(email: string, password: string): Promise<number> {
+    const r = await adm('POST', '/api/v1/access/admin/login', { email: email.trim(), password });
     if (r.status === 200 && r.body?.token) { try { sessionStorage.setItem(ATOK, r.body.token); } catch { /* rien */ } }
     return r.status;
 }
 export const adminList = () => adm('GET', '/api/v1/admin/requests');
 export const adminApprove = (id: number) => adm('POST', `/api/v1/admin/requests/${id}/approve`, {});
 export const adminReject = (id: number, note: string) => adm('POST', `/api/v1/admin/requests/${id}/reject`, { note });
+export type Cnt = { key: string; count: number };
+export type Stats = { generatedAt: string; totals: Record<string, number>; regions: any[]; hospitals: any[]; banks: any[]; people: { donorsByBloodType: Cnt[]; donorsByCity: Cnt[]; donorsWithoutCity: number; newDonorsByMonth: Cnt[]; staffByInstitution: Cnt[] }; requestsByStatus: Cnt[]; requestsByBloodType: Cnt[]; unmatched: { bloodRequests: number; appointments: number }; notAvailable: string[] };
+export const adminStats = () => adm('GET', '/api/v1/admin/stats');
+export const adminStaff = () => adm('GET', '/api/v1/admin/staff');
+export const adminStaffApprove = (code: string) => adm('POST', `/api/v1/admin/staff/${encodeURIComponent(code)}/approve`, {});
+export const adminStaffRemove = (code: string) => adm('DELETE', `/api/v1/admin/staff/${encodeURIComponent(code)}`);
+export const teamApprove = (code: string) => acc('POST', `/api/v1/staff/${encodeURIComponent(code)}/approve`, {});
 export const teamList = () => acc('GET', '/api/v1/staff');
 export const teamInvite = (name: string, email: string) => acc('POST', '/api/v1/staff', { name, email });
 export const teamRevoke = (code: string) => acc('DELETE', '/api/v1/staff/' + encodeURIComponent(code));
