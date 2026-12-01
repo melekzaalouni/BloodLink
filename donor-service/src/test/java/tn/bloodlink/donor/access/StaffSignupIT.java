@@ -86,7 +86,7 @@ class StaffSignupIT {
         lg("HOSPITAL", "", "dir@sahloul.tn", "MotDePasse2026", 200); // e-mail alone
         lg("HOSPITAL", "", "dir@sahloul.tn", "mauvais-mot", 401);
         lg("BANK", "", "dir@sahloul.tn", "MotDePasse2026", 401); // wrong role
-        P("/api/v1/access/login", null, "{\"role\":\"DONOR\",\"email\":\"dir@sahloul.tn\",\"password\":\"MotDePasse2026\"}", 400); // donors still need a code
+        P("/api/v1/access/login", null, "{\"role\":\"DONOR\",\"email\":\"dir@sahloul.tn\",\"password\":\"MotDePasse2026\"}", 401); // no donor with this e-mail (v6: donors can log in with e-mail only)
         String mgr = lg("HOSPITAL", "", "dir@sahloul.tn", "MotDePasse2026", 200);
 
         // public list of institutions
