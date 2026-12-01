@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
-/** Default rule: one random work code per institution (e.g. W-7KQ2M9XD), shared by the institution with its doctors or managers. */
+/** Default rule: one random work code per institution (8 characters, e.g. 7KQ2M9XD), shared by the institution with its doctors or managers. */
 @Component
 public class SharedWorkCodePolicy implements WorkCodePolicy {
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -20,7 +20,7 @@ public class SharedWorkCodePolicy implements WorkCodePolicy {
 
     @Override
     public String newInstitutionCode() {
-        StringBuilder sb = new StringBuilder("W-");
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 8; i++) sb.append(ALPHABET.charAt(rnd.nextInt(ALPHABET.length())));
         return sb.toString();
     }
@@ -46,5 +46,6 @@ public class SharedWorkCodePolicy implements WorkCodePolicy {
     }
 
     private static void prune(Deque<Long> q) { long now = System.currentTimeMillis(); while (!q.isEmpty() && now - q.peekFirst() > WINDOW_MS) q.pollFirst(); }
+    public static final int LENGTH = 8;
     private static String key(Place p) { return p.getKind() + ":" + p.getCode(); }
 }

@@ -4,7 +4,7 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
-/** Gives a work code to institutions created before work codes existed. Runs at startup, changes nothing else. */
+/** Gives an 8-character work code to institutions that have none or an older longer one. Runs at startup, changes nothing else. */
 @Component
 @Order(100)
 public class WorkCodeBackfill implements CommandLineRunner {
@@ -16,7 +16,7 @@ public class WorkCodeBackfill implements CommandLineRunner {
     @Override
     public void run(String... args) {
         for (Place p : places.findAll()) {
-            if (p.getWorkCode() == null || p.getWorkCode().isBlank()) { p.assignWorkCode(policy.newInstitutionCode()); places.save(p); }
+            if (p.getWorkCode() == null || p.getWorkCode().strip().length() != SharedWorkCodePolicy.LENGTH) { p.assignWorkCode(policy.newInstitutionCode()); places.save(p); }
         }
     }
 }

@@ -50,6 +50,7 @@ public class StaffSignupController {
         if (pw.length() < 8 || pw.length() > 72) throw bad("password must have 8 to 72 characters");
         Place p = s.placeCode() == null ? null : places.findByKindAndCodeIgnoreCase(kind, s.placeCode().strip()).orElse(null);
         if (p == null) throw bad("unknown institution");
+        if (s.workCode() == null || s.workCode().strip().length() != SharedWorkCodePolicy.LENGTH) throw bad("work code must have exactly 8 characters");
         if (workCodes.tooManyFailures(p)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many wrong work codes, wait a minute");
         if (!workCodes.accepts(p, name, email, s.workCode())) { workCodes.recordFailure(p); throw new ResponseStatusException(HttpStatus.FORBIDDEN, "work code is not valid for this institution"); }
         if (accounts.emailTaken(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This e-mail already has an account");

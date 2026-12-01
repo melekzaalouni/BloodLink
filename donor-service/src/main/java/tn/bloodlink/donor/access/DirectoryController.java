@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import tn.bloodlink.donor.domain.Donor;
@@ -37,13 +38,13 @@ public class DirectoryController {
                 .filter(v -> region == null || region.equalsIgnoreCase(v.city())).toList();
     }
 
-    /** Hospitals of the user's own region (a hospital or a bank sees all the hospitals of its region). */
+    /** Hospitals of the region given by ?region= (a governorate); without it, the user's own region. */
     @GetMapping("/hospitals")
-    public List<PlaceView> hospitals(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.HOSPITAL, regionOf(who)); }
+    public List<PlaceView> hospitals(@RequestAttribute("access.claims") AccessToken.Claims who, @RequestParam(required = false) String region) { return view(Place.Kind.HOSPITAL, region != null && !region.isBlank() ? region : regionOf(who)); }
 
     /** Hospital and bank users see all the blood banks of their own region; a donor (no region here) sees all the blood banks of Tunisia. */
     @GetMapping("/banks")
-    public List<PlaceView> banks(@RequestAttribute("access.claims") AccessToken.Claims who) { return view(Place.Kind.BANK, regionOf(who)); }
+    public List<PlaceView> banks(@RequestAttribute("access.claims") AccessToken.Claims who, @RequestParam(required = false) String region) { return view(Place.Kind.BANK, region != null && !region.isBlank() ? region : regionOf(who)); }
 
     private String regionOf(AccessToken.Claims who) {
         Place.Kind k = "HOSPITAL".equals(who.role()) ? Place.Kind.HOSPITAL : "BANK".equals(who.role()) ? Place.Kind.BANK : null;
