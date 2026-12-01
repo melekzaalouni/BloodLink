@@ -15,22 +15,23 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/staff")
 public class StaffController {
     public record Invite(String name, String email) { }
-    public record StaffView(String code, String name, String email) { }
+    public record StaffView(String code, String name, String email, String status) { }
     private static final int MAX_STAFF = 50;
     private final PlaceRepository places;
     private final StaffMemberRepository staff;
     private final CredentialRepository credentials;
     private final PasswordHasher hasher;
     private final MailPort mail;
+    private final AccountService accounts;
 
-    public StaffController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, MailPort mail) {
-        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.mail = mail;
+    public StaffController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, MailPort mail, AccountService accounts) {
+        this.accounts = accounts; this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.mail = mail;
     }
 
     @GetMapping
     public List<StaffView> list(@RequestAttribute("access.claims") AccessToken.Claims who) {
         Place p = manager(who);
-        return staff.findByRoleAndPlaceCodeIgnoreCaseOrderByFullName(who.role(), p.getCode()).stream().map(s -> new StaffView(s.getCode(), s.getFullName(), s.getEmail())).toList();
+        return staff.findByRoleAndPlaceCodeIgnoreCaseOrderByFullName(who.role(), p.getCode()).stream().map(s -> new StaffView(s.getCode(), s.getFullName(), s.getEmail(), s.getStatus())).toList();
     }
 
     @PostMapping
@@ -43,7 +44,7 @@ public class StaffController {
         if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || email.length() > 150) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "email is not valid");
         List<StaffMember> current = staff.findByRoleAndPlaceCodeIgnoreCaseOrderByFullName(who.role(), p.getCode());
         if (current.size() >= MAX_STAFF) throw new ResponseStatusException(HttpStatus.CONFLICT, "Staff limit reached");
-        if (email.equalsIgnoreCase(p.getContactEmail()) || current.stream().anyMatch(s -> s.getEmail().equalsIgnoreCase(email)))
+        if (accounts.emailTaken(email))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This e-mail already has access");
         int n = 1;
         while (staff.existsByCodeIgnoreCase(p.getCode() + "-S" + n)) n++;
@@ -53,6 +54,17 @@ public class StaffController {
         credentials.save(new Credential(who.role(), code, hasher.hash(password)));
         mail.send(email, "BloodLink : votre accès pour " + p.getName(), "Code : " + code + "\nMot de passe provisoire : " + password + "\nChangez-le après la première connexion.");
         return Map.of("code", code, "initialPassword", password, "name", name, "email", email);
+    }
+
+    /** The institution account validates a doctor / staff member who signed up for it. */
+    @PostMapping("/{code}/approve")
+    @Transactional
+    public Map<String, String> approve(@RequestAttribute("access.claims") AccessToken.Claims who, @PathVariable String code) {
+        Place p = manager(who);
+        StaffMember s = staff.findByRoleAndCodeIgnoreCase(who.role(), code)
+                .filter(x -> x.getPlaceCode().equalsIgnoreCase(p.getCode())).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Staff member not found"));
+        s.activate(); staff.save(s);
+        return Map.of("status", "ACTIVE");
     }
 
     @DeleteMapping("/{code}")
