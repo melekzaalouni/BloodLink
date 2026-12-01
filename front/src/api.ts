@@ -139,10 +139,17 @@ async function liveSignup(body: any): Promise<Res> {
 }
 export const call = (method: string, path: string, body?: any) => (cfg.mode === 'demo' ? demo(method, path, body) : method === 'POST' && path === '/api/v1/donors' ? liveSignup(body) : live(method, path, body));
 
-// Contrat gRPC (stock.proto). Pas de REST côté backend : démo seulement.
-export async function getStocks(): Promise<Stock[]> { if (isLive) return [];  await wait(150); return db.stock.map(s => ({ ...s })); }
+// Stock de la banque. En mode réel : le stock propre de la banque connectée (donor-service, /api/v1/bank-stock).
+export async function getStocks(): Promise<Stock[]> {
+    if (isLive) { const r = await acc('GET', '/api/v1/bank-stock'); return r.status === 200 && Array.isArray(r.body) ? r.body.map((s: any) => ({ bloodType: s.bloodType, units: s.units, threshold: s.threshold })) : []; }
+    await wait(150); return db.stock.map(s => ({ ...s }));
+}
 export async function updateStock(bloodType: string, delta: number) {
-    if (isLive) return { error: 'indisponible' };
+    if (isLive) {
+        const r = await acc('POST', '/api/v1/bank-stock/' + encodeURIComponent(bloodType), { delta });
+        if (r.status === 200) return { stock: { bloodType: r.body.bloodType, units: r.body.units, threshold: r.body.threshold } as Stock };
+        return { error: String(r.body?.message || 'indisponible'), available: r.body?.available };
+    }
     await wait(120);
     const s = db.stock.find(s => s.bloodType === bloodType)!;
     if (s.units + delta < 0) return { error: 'FAILED_PRECONDITION : le stock ne peut pas passer sous 0' };
@@ -183,6 +190,7 @@ async function liveLogin(role: Role, code: string, email: string, password: stri
 export async function login(role: Role, code: string, email: string, password: string): Promise<Account | 'pending' | null> {
     if (isLive) return liveLogin(role, code, email, password);
     await wait(250);
+    if (role === 'donor') { const d = db.donors.find(d => d.email.toLowerCase() === email.trim().toLowerCase()); return d && pwOf('donor', d.code!) === password ? { role, code: d.code!, name: d.fullName, email: d.email, city: d.city || 'Tunis', donorId: d.id } : null; }
     const a = await accountOf(role, code);
     return a && a.email.toLowerCase() === email.trim().toLowerCase() && pwOf(role, a.code) === password ? a : null;
 }
@@ -238,11 +246,25 @@ export async function changePassword(a: Account, cur: string, next: string): Pro
 export async function resetPassword(role: Role, code: string, email: string): Promise<string | null> {
     if (isLive) { const r = await acc('POST', '/api/v1/access/password/forgot', { role: role.toUpperCase(), code: code.trim(), email: email.trim() }); return r.status === 202 ? '-' : null; }
     await wait(300);
+    if (role === 'donor') {
+        const d = db.donors.find(d => d.email.toLowerCase() === email.trim().toLowerCase());
+        if (!d) return null;
+        const tmpd = 'Temp' + Math.floor(1000 + Math.random() * 9000);
+        pw['donor' + d.code!.toUpperCase()] = tmpd; return tmpd;
+    }
     const a = await accountOf(role, code);
     if (!a || a.email.toLowerCase() !== email.trim().toLowerCase()) return null;
     const tmp = 'Temp' + Math.floor(1000 + Math.random() * 9000);
     pw[role + a.code.toUpperCase()] = tmp; return tmp;
 }
+
+/* ---------- Demandes hôpital -> banque de sang (v6, mode réel) ---------- */
+export type BankReq = { id: number; hospitalCode: string; hospitalName: string; hospitalCity: string; bankCode: string; bankName: string; bankCity: string; bloodType: string; units: number; status: 'SENT' | 'ACCEPTED' | 'REFUSED' | 'DELIVERED'; createdAt: string };
+export const createBankRequest = (bankCode: string, bloodType: string, units: number) => acc('POST', '/api/v1/bank-requests', { bankCode, bloodType, units });
+export const listBankRequests = () => acc('GET', '/api/v1/bank-requests');
+export const bankRequestAction = (id: number, action: 'accept' | 'refuse' | 'deliver') => acc('POST', `/api/v1/bank-requests/${id}/${action}`, {});
+/* Stock d'une banque, visible par un hôpital avant d'envoyer sa demande. */
+export const getBankStockOf = (code: string) => acc('GET', '/api/v1/directory/banks/' + encodeURIComponent(code) + '/stock');
 export type OpenReq = Req & { city: string };
 export async function listOpenRequests(): Promise<OpenReq[]> {
     if (isLive) { const r = await acc('GET', '/api/v1/open-requests?radiusKm=1000'); return r.status === 200 && Array.isArray(r.body) ? r.body.map((o: any) => ({ id: o.id, hospitalName: o.hospitalName, bloodType: o.bloodType, units: o.units, status: o.status, stockKnown: true, degraded: false, createdAt: '', city: o.city })) : []; }
