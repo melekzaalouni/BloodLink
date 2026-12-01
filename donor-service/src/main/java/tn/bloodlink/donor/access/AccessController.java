@@ -35,8 +35,7 @@ public class AccessController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, code, email and password are required");
         String role = r.role().toUpperCase();
         String code = r.code() == null ? "" : r.code().trim();
-        if (code.isEmpty() && !role.equals("HOSPITAL") && !role.equals("BANK"))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, code, email and password are required");
+        // v6: the code is optional for every role; without it, the e-mail alone designates the account.
         AccountService.Identity id = (code.isEmpty() ? accounts.byEmail(role, r.email().trim()) : accounts.identity(role, code, r.email().trim())).orElseThrow(AccessController::bad);
         Credential c = credentials.findByRoleAndCodeIgnoreCase(role, id.code()).orElseThrow(AccessController::bad);
         if (!hasher.matches(r.password(), c.getPasswordHash())) throw bad();

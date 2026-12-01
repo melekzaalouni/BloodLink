@@ -28,8 +28,12 @@ public class AccountService {
                 || requests.existsByEmailIgnoreCaseAndStatus(email, AccountRequest.Status.PENDING);
     }
 
-    /** Login without a code, for hospitals and banks: the e-mail alone designates the account. Empty if none or ambiguous. */
+    /** Login without a code: the e-mail alone designates the account. Empty if none or ambiguous. Works for donors (v6: no more personal code field), hospitals and banks. */
     public Optional<Identity> byEmail(String role, String email) {
+        if ("DONOR".equals(role)) {
+            return donors.findByEmailIgnoreCase(email).flatMap(d -> profiles.findByDonorId(d.getId())
+                    .map(p -> new Identity(role, p.getCode(), d.getFullName(), d.getEmail(), p.getCity())));
+        }
         if (!"HOSPITAL".equals(role) && !"BANK".equals(role)) return Optional.empty();
         java.util.List<Place> ps = places.findByKindAndContactEmailIgnoreCase(Place.Kind.valueOf(role), email);
         if (ps.size() == 1) return find(role, ps.get(0).getCode());

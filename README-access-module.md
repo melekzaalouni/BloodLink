@@ -28,7 +28,7 @@ git push -u origin bloodlink-backend-additions
 - E-mail réel (après le patch) : `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`. Sans `SPRING_MAIL_HOST`, « mot de passe oublié » ne change rien et n'envoie rien (journal seulement).
 
 ## Ce qui n'existe pas encore (à savoir)
-- Le stock n'a pas de route REST (il passe par gRPC) : le site en mode réel n'affiche donc pas le stock des banques ni les banques « qui ont besoin de votre groupe ».
+- Le stock des banques a maintenant des routes REST dans donor-service (`/bank-stock`, voir la section v6) : la banque gère son stock réel et l'hôpital le consulte. Le gRPC de stock-service n'est pas utilisé par le site.
 - Aucune donnée d'exemple n'est chargée. Les hôpitaux et banques viennent de **ton** CSV ; les donneurs, rendez-vous et demandes viennent de l'usage réel.
 - Les dépendances du module : toutes déjà dans `donor-service/pom.xml` (web, data-jpa, validation) ; seule `spring-boot-starter-mail` est ajoutée par le patch.
 
@@ -59,5 +59,20 @@ Calcul en mémoire : adapté à un petit volume. Test : `StatsIT`.
 
 **Région** (= la ville de l'établissement) : un hôpital, une banque, et leurs médecins/gestionnaires, voient les donneurs, **tous les hôpitaux et toutes les banques de leur région** (`GET /directory/hospitals` et `/directory/banks`, filtrés par le serveur). Un donneur voit toujours toutes les banques.
 
-**Code de travail** : chaque établissement a un code (ex. `W-7KQ2M9XD`), créé à la validation (ou au chargement du CSV, ou au démarrage pour les établissements existants). Le responsable le voit dans « Mon équipe » (`GET /access/me`, champ `workCode`, jamais pour un médecin) et le transmet à son personnel. L'inscription d'un médecin ou gestionnaire (`POST /access/staff-signup`) exige `workCode` : sinon 403. 5 codes faux en 1 minute = blocage 1 minute pour cet établissement (429). La règle est dans l'interface `WorkCodePolicy` : pour passer à un code personnel par personne plus tard, fournir un autre bean `@Primary`.
+**Code de travail** : chaque établissement a un code (ex. `W-7KQ2M9XD`), créé à la validation (ou au chargement du CSV, ou au démarrage pour les établissements existants). Le responsable le voit dans « Mon équipe » (`GET /access/me`, champ `workCode`, jamais pour un médecin) et le transmet à son personnel. **Règle v6** : à l'inscription (`POST /access/staff-signup`), la seule contrainte est une chaîne d'exactement 8 caractères ; il n'y a plus de comparaison avec le code de l'établissement ni de blocage après des essais faux. La règle est dans `SharedWorkCodePolicy`.
 La colonne `places.work_code` est ajoutée automatiquement au démarrage.
+
+## Demandes hôpital -> banque de sang (v6)
+
+**Principe** : l'hôpital adresse sa demande à une banque précise (choisie dans la liste des banques de sa région, avec le stock actuel de chaque groupe affiché avant l'envoi). La banque accepte, refuse, puis marque la demande livrée. Statuts : `SENT` (envoyée) -> `ACCEPTED` (acceptée) ou `REFUSED` (refusée) -> `DELIVERED` (livrée).
+
+**Routes** :
+- `POST /bank-requests` `{bankCode, bloodType, units}` (hôpital ; 1 à 50 unités). La demande crée aussi un appel aux donneurs (`blood_requests`, statut `PENDING`, lié par `externalRef`) pour que le fil donneur continue de fonctionner.
+- `GET /bank-requests` : un hôpital voit ses demandes envoyées, une banque ses demandes reçues.
+- `POST /bank-requests/{id}/accept|refuse|deliver` (banque destinataire ou son personnel). Accepter vérifie le stock : 409 `{message, available}` si insuffisant, sinon les unités sont réservées (déduites du stock). Livrer clôt l'appel aux donneurs (statut `SATISFIED`, qui disparaît du fil donneur).
+- `GET /bank-stock` (banque : ses 8 groupes, seuil 10) et `POST /bank-stock/{bloodType}` `{delta}` (ajustement ; 409 si le stock passerait sous 0).
+- `GET /directory/banks/{code}/stock` : un hôpital lit le stock d'une banque avant de lui demander du sang.
+
+**Donneur (v6)** : le « code personnel » n'est plus demandé nulle part. Connexion et « mot de passe oublié » avec e-mail + mot de passe seulement ; le formulaire d'inscription et la page de profil n'affichent plus de code. Les codes `D-....` existent toujours en interne.
+
+Test : `BankRequestIT` (parcours complet, refus, stock insuffisant, rôles, personnel d'une banque).

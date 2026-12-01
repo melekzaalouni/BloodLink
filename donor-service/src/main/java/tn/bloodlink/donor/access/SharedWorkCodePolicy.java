@@ -1,7 +1,5 @@
 package tn.bloodlink.donor.access;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -9,7 +7,12 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
-/** Default rule: one random work code per institution (8 characters, e.g. 7KQ2M9XD), shared by the institution with its doctors or managers. */
+/**
+ * Default rule (v6): the only constraint on the work code is its shape - exactly 8 characters.
+ * No comparison with a code stored per institution (removed on the user's request). Each institution still
+ * gets a random 8-character code (e.g. 7KQ2M9XD), shown to the manager in "Mon equipe", but any 8-character
+ * string is accepted at sign-up.
+ */
 @Component
 public class SharedWorkCodePolicy implements WorkCodePolicy {
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -25,11 +28,10 @@ public class SharedWorkCodePolicy implements WorkCodePolicy {
         return sb.toString();
     }
 
+    /** Only constraint: a string of exactly 8 characters. No per-institution match any more, so no failure is ever recorded. */
     @Override
     public boolean accepts(Place institution, String personName, String personEmail, String presentedCode) {
-        String expected = institution.getWorkCode();
-        if (expected == null || expected.isBlank() || presentedCode == null) return false;
-        return MessageDigest.isEqual(expected.strip().toUpperCase().getBytes(StandardCharsets.UTF_8), presentedCode.strip().toUpperCase().getBytes(StandardCharsets.UTF_8));
+        return presentedCode != null && presentedCode.strip().length() == LENGTH;
     }
 
     @Override
