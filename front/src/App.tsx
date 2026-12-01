@@ -5,7 +5,7 @@ import { LiveMap } from './LiveMap';
 import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -68,7 +68,8 @@ const Bt = ({ t }: { t: string }) => <span className={'bl-bt' + (t.endsWith('-')
 const U = (t: (k: string, v?: any) => string, n: number) => t(n === 1 ? 'h_unit1' : n === 2 ? 'h_unit2' : n >= 11 ? 'h_units11' : 'h_units', { n });
 const useFmt = () => { const { lang } = useT(); return (s?: string, long = true) => s ? new Date(s).toLocaleDateString(LOCALE[lang], { day: 'numeric', month: long ? 'long' : 'short', year: 'numeric' }) : '—'; };
 const useFe = () => { const { t } = useT(); return (r: Res | null) => { const o: Record<string, string> = {}; Object.keys(r?.fields || {}).forEach(k => o[k] = t('fe_' + k) === 'fe_' + k ? t('fe_other') : t('fe_' + k)); return o; }; };
-const TONE: Record<string, Tone> = { APPROVED: 'ok', REJECTED: 'bad', PENDING_VERIFICATION: 'wait' };
+/* Couleur du badge de statut d'une demande hôpital -> banque (v6). */
+const SCOL: Record<string, string> = { SENT: '#F59E0B', ACCEPTED: '#3A6FF0', REFUSED: '#E63946', DELIVERED: '#28C76F' };
 const Down = () => { const { t } = useT(); return <Notice tone="bad" title={t('e_down')}>{t('e_downText')}</Notice>; };
 
 /* ---------- Accueil ---------- */
@@ -137,13 +138,13 @@ function Login({ want }: { want?: Role }) {
     </div>;
     const codeOptional = isLive && role !== 'donor';
     const submit = async () => {
-        const e: Record<string, string> = {}; if (!code.trim() && !codeOptional) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
+        const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim() && !codeOptional) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
         setErrs(e); setBad(false); setPend(false); if (Object.keys(e).length) return;
         setBusy(true); const a = await login(role, code, email, pwd); setBusy(false);
         if (a === 'pending') setPend(true); else if (a) signIn(a); else setBad(true);
     };
     const sendReset = async () => {
-        const e: Record<string, string> = {}; if (!code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
+        const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
         setErrs(e); setNoAcc(false); setTmp(null); if (Object.keys(e).length) return;
         setBusy(true); const r = await resetPassword(role, code, email); setBusy(false);
         if (r) setTmp(r); else setNoAcc(true);
@@ -155,7 +156,7 @@ function Login({ want }: { want?: Role }) {
             <p className="bl-sub">{want ? t('lg_need') : t('lg_sub')}</p>
             <div className="bl-tabs" role="tablist">{ROLES.map(r => <button key={r} role="tab" aria-selected={role === r} onClick={() => { setRole(r); setBad(false); setErrs({}); setReg(false); setForgot(false); setTmp(null); setNoAcc(false); }}>{t('lg_r_' + r)}</button>)}</div>
             {!reg ? <div className="bl-card">
-                <Field label={codeOptional ? t('lg_codeOpt') : t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'donor' ? 'D-1001' : role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>
+                {role !== 'donor' && <Field label={codeOptional ? t('lg_codeOpt') : t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>}
                 <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={email} onChange={x => setEmail(x.target.value)} /></Field>
                 {!forgot && <Field label={t('lg_pw')} err={errs.pwd}><input type="password" dir="ltr" value={pwd} onChange={x => setPwd(x.target.value)} autoComplete="current-password" /></Field>}
                 {!forgot ? <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('lg_btn')}</button>
@@ -212,7 +213,7 @@ function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
         <Field label={t('f_last')} err={e.lastDonation}><input type="date" value={f.lastDonation} onChange={x => set('lastDonation', x.target.value)} /></Field>
         <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('f_create')}</button>
         <div style={{ marginTop: 16 }}>
-            {res?.status === 201 && <Notice tone="ok" title={t('ok_created')}>{t('ok_created_c2', { code: res.body.code })}</Notice>}
+            {res?.status === 201 && <Notice tone="ok" title={t('ok_created')}>{t('ok_created_d', { id: res.body.id })}</Notice>}
             {res?.status === 409 && <Notice tone="bad" title={t('e_dupTitle')}>{t('e_dupText')}</Notice>}
             {res?.status === 400 && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
             {res?.status === 0 && <Down />}
@@ -348,7 +349,7 @@ function Profile({ acct }: { acct: Account }) {
     return <div className="bl-cols">
         <div className="bl-card">
             <h3 style={{ margin: '0 0 10px' }}>{t('pf_title')}</h3>
-            <p className="bl-small" style={{ marginBottom: 12 }}>{t('lg_code')} : <b dir="ltr">{acct.code}</b></p>
+            {!don && <p className="bl-small" style={{ marginBottom: 12 }}>{t('lg_code')} : <b dir="ltr">{acct.code}</b></p>}
             {don ? <Field label={t('f_name')} err={errs.name}><input value={v.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field> : <p style={{ marginBottom: 12 }}><b>{v.name}</b></p>}
             <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={v.email} onChange={x => set('email', x.target.value)} /></Field>
             {don && <Field label={t('f_phone')} err={errs.phone}><input dir="ltr" value={v.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>}
@@ -400,49 +401,42 @@ function Directory({ acct }: { acct: Account }) {
 }
 
 /* ---------- Hôpital ---------- */
-type H = Req & { urgent: boolean };
+/* Hôpital : demande adressée à une banque de sang précise (v6). */
 function Hopital() {
-    const { t } = useT(); const fe = useFe(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('req');
-    const [bt, setBt] = useState(''); const [units, setUnits] = useState(4);
-    const [res, setRes] = useState<Res | null>(null); const [busy, setBusy] = useState(false); const [hist, setHist] = useState<H[]>([]);
-    const [look, setLook] = useState(''); const [lr, setLr] = useState<Res | null>(null); const [need, setNeed] = useState<string[]>([]);
-    useEffect(() => { call('GET', '/api/v1/needs/urgent').then(r => setNeed((r.body || []).map((x: any) => x.bloodType))); }, [hist.length]);
-    useEffect(() => { listOpenRequests().then(l => setHist(l.filter(r => r.hospitalCode === a.code).map(r => ({ ...r, urgent: false })))); }, []);
-    const urgent = need.includes(bt);
+    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('req');
+    const [bt, setBt] = useState(''); const [units, setUnits] = useState(4); const [busy, setBusy] = useState(false);
+    const [banks, setBanks] = useState<Place[]>([]); const [bankCode, setBankCode] = useState(''); const [bstock, setBstock] = useState<Stock[]>([]);
+    const [reqs, setReqs] = useState<BankReq[]>([]); const [out, setOut] = useState<'' | 'ok' | 'bad' | 'down'>(''); const [sentTo, setSentTo] = useState('');
+    const refresh = () => listBankRequests().then(r => setReqs(r.status === 200 && Array.isArray(r.body) ? r.body : []));
+    useEffect(() => { listBanks().then(setBanks); refresh(); }, []);
+    useEffect(() => { setBstock([]); if (bankCode) getBankStockOf(bankCode).then(r => { if (r.status === 200 && Array.isArray(r.body)) setBstock(r.body.map((s: any) => ({ bloodType: s.bloodType, units: s.units, threshold: s.threshold }))); }); }, [bankCode]);
     const send = async () => {
-        setBusy(true); const r = await call('POST', '/api/v1/blood-requests', { hospitalName: a.name, hospitalCode: a.code, bloodType: bt, units }); setRes(r); setBusy(false);
-        if (r.status === 201 || r.status === 202) setHist(h => [{ ...r.body, createdAt: '', urgent }, ...h]);
+        setOut(''); setBusy(true); const r = await createBankRequest(bankCode, bt, units); setBusy(false);
+        if (r.status === 201) { setOut('ok'); setSentTo(r.body.bankName); refresh(); }
+        else setOut(r.status === 0 ? 'down' : 'bad');
     };
-    const track = async () => { const r = await call('GET', `/api/v1/blood-requests/${look}`); setLr(r.status === 200 && r.body.hospitalCode !== a.code ? { ...r, status: 404, body: undefined } : r); };
-    const e = fe(res);
     return <>
         <div className="bl-eyebrow">{t('h_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
         <p className="bl-sub">{t('h_for', { email: a.email })}</p>
         <div className="bl-tabs" role="tablist">{[['req', t('h_tabReq')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
         {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : <>
-        {need.length > 0 && <div className="bl-hint"><b>{t('h_urgentLead')}</b><span>{t('h_urgentText')}</span><span dir="ltr" style={{ display: 'inline-flex', gap: 8 }}>{need.map(n => <button key={n} aria-pressed={bt === n} onClick={() => setBt(n)}>{n}</button>)}</span></div>}
+        <p className="bl-sub">{t('h_intro')}</p>
         <div className="bl-cols">
             <div className="bl-card">
-                <Field label={t('h_blood')} err={e.bloodType}><Chips value={bt} onChange={setBt} /></Field>
-                {urgent && <p className="bl-small bl-redtxt">{t('h_urgentNote')}</p>}
-                <Field label={t(units > 1 ? 'h_qtyN' : 'h_qty1', { n: units })} err={e.units}><input type="range" min={1} max={50} value={units} onChange={x => setUnits(+x.target.value)} className="bl-range" /></Field>
-                <button className="bl-btn red" disabled={busy} onClick={send}>{busy ? t('h_checking') : urgent ? t('h_sendUrgent') : t('h_send')}</button>
+                <Field label={t('h_bank')}><select value={bankCode} onChange={x => setBankCode(x.target.value)}><option value="">{t('h_bankPick')}</option>{banks.map(b => <option key={b.code} value={b.code}>{b.name} · {t('c_' + b.city)}</option>)}</select></Field>
+                {bankCode && (bstock.length > 0 ? <div style={{ marginBottom: 14 }}><p className="bl-small" style={{ margin: '0 0 8px' }}>{t('h_bankStock')}</p><div className="bl-pills" dir="ltr">{bstock.map(s => <span key={s.bloodType} className="bl-pill" style={{ background: s.units < s.threshold ? '#E63946' : '#28C76F' }}>{s.bloodType} · {s.units}</span>)}</div></div> : <p className="bl-muted">{t('h_bankNone')}</p>)}
+                <Field label={t('h_blood')}><Chips value={bt} onChange={setBt} /></Field>
+                <Field label={t(units > 1 ? 'h_qtyN' : 'h_qty1', { n: units })}><input type="range" min={1} max={50} value={units} onChange={x => setUnits(+x.target.value)} className="bl-range" /></Field>
+                <button className="bl-btn red" disabled={busy || !bankCode || !bt} onClick={send}>{busy ? t('h_checking') : t('h_toBank')}</button>
                 <div style={{ marginTop: 16 }}>
-                    {(res?.status === 201 || res?.status === 202) && res.body.status && <Notice tone={TONE[res.body.status] || 'wait'} title={t('h_reqTitle', { id: res.body.id, s: t('s_' + res.body.status) })}>{t('s_' + res.body.status + '_d')}{res.body.stockKnown === false && t('h_noStock')}</Notice>}
-                    {res?.status === 409 && <Notice tone="bad" title={t('h_short')}>{t(res.extra?.available === 1 ? 'h_shortText1' : 'h_shortTextN', { n: res.extra?.available, t: bt })}</Notice>}
-                    {res?.status === 400 && <Notice tone="bad" title={t('e_fix')}>{t('e_fixText')}</Notice>}
-                    {res?.status === 0 && <Down />}
+                    {out === 'ok' && <Notice tone="ok" title={t('h_sent', { bank: sentTo })}>{t('s_SENT_d')}</Notice>}
+                    {out === 'bad' && <Notice tone="bad" title={t('e_srvTitle')}>{t('e_srvText')}</Notice>}
+                    {out === 'down' && <Down />}
                 </div>
             </div>
             <div>
-                <h3 style={{ margin: '0 0 8px' }}>{t('h_mine')}</h3>
-                {hist.length === 0 ? <p className="bl-muted">{t('h_nothing')}</p> : <ul className="bl-hist">{hist.map(h => <li key={h.id}><span className="bl-bt">{t('h_n', { id: h.id })}</span><Bt t={h.bloodType} /><span style={{ flex: 1 }}>{U(t, h.units)} {h.urgent && <span className="bl-urgent-tag">{t('urgentTag')}</span>}</span><span className="bl-st" style={{ background: h.status === 'APPROVED' ? '#28C76F' : h.status === 'REJECTED' ? '#E63946' : '#F59E0B' }}>{t('s_' + h.status)}</span></li>)}</ul>}
-                <div className="bl-card" style={{ marginTop: 22 }}>
-                    <Field label={t('h_track')}><div style={{ display: 'flex', gap: 8 }}><input value={look} dir="ltr" inputMode="numeric" onChange={x => setLook(x.target.value.replace(/\D/g, ''))} placeholder={t('h_trackPh')} /><button className="bl-btn ghost" disabled={!look} onClick={track}>{t('h_trackBtn')}</button></div></Field>
-                    {lr?.status === 200 && <Notice tone={TONE[lr.body.status] || 'wait'} title={t('h_reqTitle', { id: lr.body.id, s: t('s_' + lr.body.status) })}>{t('h_trackText', { u: lr.body.units, t: lr.body.bloodType, h: lr.body.hospitalName })} {t('s_' + lr.body.status + '_d')}</Notice>}
-                    {lr?.status === 404 && <Notice tone="bad" title={t('h_notFound')} />}
-                    {lr?.status === 0 && <Down />}
-                </div>
+                <h3 style={{ margin: '0 0 8px' }}>{t('h_mine')} <button className="bl-link" onClick={refresh}>{t('h_refresh')}</button></h3>
+                {reqs.length === 0 ? <p className="bl-muted">{t('h_nothing')}</p> : <ul className="bl-hist">{reqs.map(r => <li key={r.id}><span className="bl-bt">{t('h_n', { id: r.id })}</span><Bt t={r.bloodType} /><span style={{ flex: 1 }}>{U(t, r.units)} · {r.bankName}</span><span className="bl-st" style={{ background: SCOL[r.status] }}>{t('s_' + r.status)}</span></li>)}</ul>}
             </div>
         </div></>}
     </>;
@@ -773,21 +767,40 @@ function useIsManager() { const [m, setM] = useState(false); useEffect(() => { t
 function Banque() {
     const { t } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('stock');
     const [stock, setStock] = useState<Stock[]>([]); const [stream, setStream] = useState(false); const [msg, setMsg] = useState<[Tone, string] | null>(null);
+    const [reqs, setReqs] = useState<BankReq[]>([]); const [rmsg, setRmsg] = useState<[Tone, string] | null>(null);
     const refresh = () => getStocks().then(setStock);
-    useEffect(() => { refresh(); }, []);
+    const loadReqs = () => listBankRequests().then(r => setReqs(r.status === 200 && Array.isArray(r.body) ? r.body : []));
+    useEffect(() => { refresh(); loadReqs(); }, []);
     useEffect(() => { if (!stream) return; const i = setInterval(() => { drift(); refresh(); }, 2000); return () => clearInterval(i); }, [stream]);
-    const upd = async (ty: string, d: number) => { const r: any = await updateStock(ty, d); setMsg(r.error ? ['bad', t('k_fail', { t: ty })] : ['ok', t('k_updated', { t: ty, n: r.stock.units })]); refresh(); };
+    const upd = async (ty: string, d: number) => { const r: any = await updateStock(ty, d); setMsg(r.error ? ['bad', r.available !== undefined ? t('k_shortAccept', { n: r.available, t: ty }) : t('k_fail', { t: ty })] : ['ok', t('k_updated', { t: ty, n: r.stock.units })]); refresh(); };
+    /* Réponse à une demande d'hôpital : accepter (le stock est réservé), refuser, puis marquer livrée. */
+    const answer = async (id: number, act: 'accept' | 'refuse' | 'deliver') => {
+        setRmsg(null); const r = await bankRequestAction(id, act);
+        if (r.status === 200) { setRmsg(['ok', t(act === 'accept' ? 'k_accepted' : act === 'refuse' ? 'k_refused' : 'k_delivered')]); loadReqs(); refresh(); }
+        else if (r.status === 409 && r.body?.available !== undefined) setRmsg(['bad', t('k_shortAccept', { n: r.body.available, t: r.body.bloodType })]);
+        else setRmsg(['bad', t('e_srvTitle')]);
+    };
     const urg = stock.filter(isUrgent);
     return <>
         <div className="bl-eyebrow">{t('k_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
         <p className="bl-sub">{t('k_for', { email: a.email })}</p>
-        <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : <>
+        <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['req', t('k_tabReq')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : tab === 'req' ? <>
+        <p className="bl-sub">{t('k_intro')}</p>
+        {reqs.length === 0 ? <p className="bl-muted">{t('k_reqNone')}</p> : <ul className="bl-hist">{reqs.map(r => <li key={r.id}>
+            <span className="bl-bt">{t('h_n', { id: r.id })}</span><Bt t={r.bloodType} /><span style={{ flex: 1 }}>{U(t, r.units)} · {r.hospitalName}</span>
+            {r.status === 'SENT' && <><button className="bl-btn sm" onClick={() => answer(r.id, 'accept')}>{t('k_accept')}</button>{' '}<button className="bl-btn ghost sm" onClick={() => answer(r.id, 'refuse')}>{t('k_refuse')}</button></>}
+            {r.status === 'ACCEPTED' && <button className="bl-btn sm" onClick={() => answer(r.id, 'deliver')}>{t('k_deliver')}</button>}
+            {(r.status === 'REFUSED' || r.status === 'DELIVERED') && <span className="bl-st" style={{ background: SCOL[r.status] }}>{t('s_' + r.status)}</span>}
+        </li>)}</ul>}
+        <p className="bl-small" style={{ marginTop: 12 }}><button className="bl-link" onClick={loadReqs}>{t('h_refresh')}</button></p>
+        <div style={{ marginTop: 8 }}>{rmsg && <Notice tone={rmsg[0]} title={rmsg[1]} />}</div>
+        </> : <>
         {urg.length > 0 && <div className="bl-hint"><b>{t('k_short')}</b>{urg.map(u => <span key={u.bloodType} className="bl-urgent-tag" style={{ fontSize: 13, padding: '3px 12px' }}><Ty t={u.bloodType} /> · {t('k_left', { n: u.units })}</span>)}</div>}
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
+        {!isLive && <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
             <button className="bl-btn ghost sm" aria-pressed={stream} onClick={() => setStream(s => !s)}>{stream ? t('k_liveStop') : t('k_live')}</button>
             {stream && <span className="bl-live"><i />{t('k_liveOn')}</span>}
-        </div>
+        </div>}
         <div className="bl-stock">{stock.map((s, i) => <div key={s.bloodType} style={{ animation: `bl-in .5s ${i * 50}ms both` }} className={'bl-tile' + (isUrgent(s) ? ' urgent' : '')}>
             <h4><Ty t={s.bloodType} />{isUrgent(s) && <span className="flag">{t('u_flag')}</span>}</h4>
             <Bag ratio={s.units / (s.threshold * 2)} urgent={isUrgent(s)} />
@@ -832,4 +845,4 @@ export function App() {
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;
-}
+                }
