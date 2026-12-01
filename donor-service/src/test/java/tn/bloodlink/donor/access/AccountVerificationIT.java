@@ -95,7 +95,7 @@ class AccountVerificationIT {
         login("HOSPITAL", scode, "resp@gabes.tn", spw, 401); // wrong e-mail
         // staff: same region rule, no invitations, cannot edit institution
         assertEquals(1, json(G("/api/v1/directory/donors", stok, 200)).size());
-        G("/api/v1/directory/hospitals", stok, 403);
+        assertEquals(1, json(G("/api/v1/directory/hospitals", stok, 200)).size()); // staff see the hospitals of their institution's region
         G("/api/v1/staff", stok, 403);
         P("/api/v1/staff", stok, "{\"name\":\"Dr Autre\",\"email\":\"dr2@gabes.tn\"}", 403);
         mvc.perform(put("/api/v1/access/me").header("Authorization", "Bearer " + stok).contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"x@y.tn\",\"city\":\"Tunis\"}")).andExpect(status().isForbidden());

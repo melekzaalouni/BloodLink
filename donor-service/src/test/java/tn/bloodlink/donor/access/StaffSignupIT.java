@@ -32,6 +32,7 @@ class StaffSignupIT {
     @Autowired StaffMemberRepository staffRepo;
     @Autowired CredentialRepository creds;
     @Autowired PasswordHasher hasher;
+    @Autowired PlaceRepository placeRepo;
     final ObjectMapper om = new ObjectMapper();
 
     JsonNode json(String b) throws Exception { return om.readTree(b.isEmpty() ? "{}" : b); }
@@ -53,7 +54,11 @@ class StaffSignupIT {
         return st == 200 ? json(b).get("token").asText() : null;
     }
     String su(String kind, String place, String name, String email, String pw) {
-        return "{\"kind\":\"" + kind + "\",\"placeCode\":\"" + place + "\",\"name\":\"" + name + "\",\"email\":\"" + email + "\",\"password\":\"" + pw + "\"}";
+        String wc = placeRepo.findAll().stream().filter(p -> p.getCode().equalsIgnoreCase(place)).findFirst().map(Place::getWorkCode).orElse("W-NONE0000");
+        return suWith(kind, place, name, email, pw, wc);
+    }
+    String suWith(String kind, String place, String name, String email, String pw, String workCode) {
+        return "{\"kind\":\"" + kind + "\",\"placeCode\":\"" + place + "\",\"name\":\"" + name + "\",\"email\":\"" + email + "\",\"password\":\"" + pw + "\",\"workCode\":\"" + workCode + "\"}";
     }
 
     @Test void signupFlow() throws Exception {

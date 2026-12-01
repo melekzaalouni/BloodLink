@@ -93,9 +93,9 @@ class AccessFlowIT {
         mvc.perform(post("/api/v1/access/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"role\":\"BANK\",\"code\":\"BT-4\",\"email\":\"y@test.tn\",\"password\":\"court\"}")).andExpect(status().isUnauthorized());
 
-        // banks: everybody sees all of them (donor included)
+        // banks: a donor sees all of them; a hospital sees the banks of its own region (Sousse) only
         mvc.perform(get("/api/v1/directory/banks").header("Authorization", "Bearer " + t1)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)));
-        mvc.perform(get("/api/v1/directory/banks").header("Authorization", "Bearer " + th)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)));
+        mvc.perform(get("/api/v1/directory/banks").header("Authorization", "Bearer " + th)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)));
         // donors list: forbidden to a donor
         mvc.perform(get("/api/v1/directory/donors").header("Authorization", "Bearer " + t1)).andExpect(status().isForbidden());
         // hospital and bank of Sousse see Sousse donors only
@@ -103,8 +103,8 @@ class AccessFlowIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.city!='Sousse')]", hasSize(0)));
         mvc.perform(get("/api/v1/directory/donors").header("Authorization", "Bearer " + tb))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.city!='Sousse')]", hasSize(0)));
-        // hospital has no hospital list
-        mvc.perform(get("/api/v1/directory/hospitals").header("Authorization", "Bearer " + th)).andExpect(status().isForbidden());
+        // a hospital now sees the hospitals of its own region
+        mvc.perform(get("/api/v1/directory/hospitals").header("Authorization", "Bearer " + th)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)));
 
         // double booking: second identical slot is refused by the server
         String body = "{\"bankName\":\"Banque Test Sousse\",\"scheduledAt\":\"2030-01-15T09:30:00\"}";
