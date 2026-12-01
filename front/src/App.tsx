@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Link, Route, Routes, useLocalState } from '@instinct/files';
 import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
 import { LiveMap } from './LiveMap';
+import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
 import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow } from './api';
@@ -163,9 +164,9 @@ function Login({ want }: { want?: Role }) {
                     {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
                     {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
-                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to={'/inscription?type=' + role}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</Link></p>}
+                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</button></p>}
             </div> : <div>
-                <DonorForm onCreated={setCreated} />
+                {role === 'donor' ? <DonorForm onCreated={setCreated} /> : <StaffSignupPage embed={role} />}
                 {created && <p style={{ marginTop: 14 }}><button className="bl-btn" onClick={() => enterNew(created)}>{t('lg_enter')}</button></p>}
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setReg(false); setCreated(null); }}>{t('lg_have')}</button></p>
             </div>}
@@ -382,16 +383,18 @@ function Donneur() {
 /* ---------- Annuaire (lecture seule) ---------- */
 function Directory({ acct }: { acct: Account }) {
     const { t } = useT(); const fd = useFmt(); const hosp_ = true;
-    const [donors, setDonors] = useState<Donor[]>([]); const [hosp, setHosp] = useState<Place[]>([]); const [banks, setBanks] = useState<Place[]>([]);
-    useEffect(() => { listDonors().then(x => setDonors(hosp_ ? x.filter(d => d.city === acct.city) : x)); listHospitals().then(setHosp); listBanks().then(setBanks); }, []);
+    const [donors, setDonors] = useState<Donor[]>([]); const [hosp, setHosp] = useState<Place[]>([]); const [banks, setBanks] = useState<Place[]>([]); const [region, setRegion] = useState(acct.city);
+    useEffect(() => { listDonors().then(x => setDonors(hosp_ ? x.filter(d => d.city === acct.city) : x)); }, []);
+    useEffect(() => { listHospitals(region).then(setHosp); listBanks(region).then(setBanks); }, [region]);
     return <div>
-        <p className="bl-small" style={{ marginBottom: 14 }}>{t('dir_intro')}<> {t('dir_scope3', { city: t('c_' + acct.city) })}</></p>
+        <p className="bl-small" style={{ marginBottom: 14 }}>{t('dir_intro')}<> {t('dir_scope4', { city: t('c_' + acct.city) })}</></p>
         <h3 style={{ margin: '0 0 8px' }}>{t('dir_donors')} <span className="bl-muted" style={{ fontSize: 14 }}>({donors.length})</span></h3>
         <table className="bl-tbl"><thead><tr><th>{t('th_donor')}</th><th>{t('th_blood')}</th><th>{t('f_city')}</th><th className="hide">{t('th_last')}</th></tr></thead>
             <tbody>{donors.map(d => <tr key={d.id}><td><b>{d.fullName}</b></td><td><Bt t={d.bloodType} /></td><td>{t('c_' + d.city)}</td><td className="hide">{d.lastDonation ? fd(d.lastDonation, false) : t('neverDonated')}</td></tr>)}</tbody></table>
-        <div className="bl-cols" style={{ marginTop: 26 }}>
-            {<div><h3 style={{ margin: '0 0 8px' }}>{t('dir_hospitals')}</h3><ul className="bl-hist bl-dirhosp">{hosp.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>}
-            <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_banks')}</h3><ul className="bl-hist bl-dirbank">{banks.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>
+        <div style={{ marginTop: 26, maxWidth: 360 }}><Field label={t('dir_region')}><select value={region} onChange={x => setRegion(x.target.value)}>{GOVS.map(g => <option key={g.n} value={g.n}>{t('c_' + g.n)}</option>)}</select></Field></div>
+        <div className="bl-cols" style={{ marginTop: 6 }}>
+            {<div><h3 style={{ margin: '0 0 8px' }}>{t('dir_hospitals')}</h3>{hosp.length === 0 && <p className="bl-muted">{t('dir_none')}</p>}<ul className="bl-hist bl-dirhosp">{hosp.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>}
+            <div><h3 style={{ margin: '0 0 8px' }}>{t('dir_banks')}</h3>{banks.length === 0 && <p className="bl-muted">{t('dir_none')}</p>}<ul className="bl-hist bl-dirbank">{banks.map(h => <li key={h.code}><span style={{ flex: 1 }}><b>{h.name}</b></span><span className="bl-muted">{t('c_' + h.city)}</span></li>)}</ul></div>
         </div>
     </div>;
 }
@@ -501,30 +504,42 @@ function RequestAccountPage() {
     </div>;
 }
 
-function StaffSignupPage() {
-    const { t } = useT();
+const normName = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(hopital|hospital|polyclinique|clinique|clinic|centre|de|du|la|le|des|d|l)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+function StaffSignupPage({ embed }: { embed?: Role }) {
+    const { t, lang } = useT();
     const q = typeof window !== 'undefined' ? new URLSearchParams((window.location.hash.split('?')[1] || window.location.search.replace(/^\?/, ''))).get('type') : null;
-    const empty = { kind: q === 'bank' ? 'bank' : 'hospital', placeCode: '', name: '', email: '', password: '', password2: '', workCode: '' };
+    const empty = { kind: embed ? (embed === 'bank' ? 'bank' : 'hospital') : q === 'bank' ? 'bank' : 'hospital', region: '', placeCode: '', name: '', email: '', password: '', password2: '', workCode: '' };
     const [f, setF] = useState(empty); const [list, setList] = useState<Institution[] | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
     const [out, setOut] = useState<'' | 'wait' | 'active' | 'dup' | 'bad' | 'srv' | 'down' | 'lock'>('');
     useEffect(() => { setList(null); listInstitutions(f.kind.toUpperCase() as 'HOSPITAL' | 'BANK').then(r => setList(r.status === 200 ? r.body : [])); }, [f.kind]);
     const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setOut(''); };
+    const gi = GOVS.findIndex(g => g.n === f.region);
+    const regIn = (list || []).filter(p => p.city === f.region);
+    /* Hôpital : tous les hôpitaux et cliniques de la région (OpenStreetMap), ceux déjà sur BloodLink d'abord. Banque : les banques de sang inscrites sur BloodLink. */
+    const others = f.kind === 'hospital' && gi >= 0 ? FACILITIES.map((x, i) => ({ x, i })).filter(({ x }) => x.g === gi && !regIn.some(p => normName(p.name) === normName(x.n) || (x.a && normName(p.name) === normName(x.a)))) : [];
+    const notReg = f.placeCode.startsWith('osm:');
     const send = async () => {
         const e: Record<string, string> = {};
-        if (!f.placeCode) e.placeCode = t('su_e_place'); if (f.workCode.trim().length < 4) e.workCode = t('su_e_wc'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
+        if (!f.region) e.region = t('su_e_region'); else if (!f.placeCode) e.placeCode = t('su_e_place'); else if (notReg) e.placeCode = t('su_notRegText');
+        if (f.workCode.trim().length !== 8) e.workCode = t('su_e_wc8'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
         if (f.password.length < 8) e.password = t('su_e_pw'); else if (f.password.length > 72) e.password = t('su_e_pwMax'); else if (f.password !== f.password2) e.password2 = t('su_e_pw2');
         setErrs(e); setOut(''); if (Object.keys(e).length) return;
         setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password, workCode: f.workCode.trim() }); setBusy(false);
         if (r.status === 201) { setOut(r.body?.status === 'ACTIVE' ? 'active' : 'wait'); setF({ ...empty, kind: f.kind }); } else if (r.status === 409) setOut('dup'); else if (r.status === 403) { setErrs({ workCode: t('su_e_wcBad') }); setOut('bad'); } else if (r.status === 429) setOut('lock'); else if (r.status === 0) setOut('down'); else { const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv'); }
     };
     return <div style={{ maxWidth: 620 }}>
-        <div className="bl-eyebrow">{t('ra_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('su_title')}</h1><p className="bl-sub">{t('su_sub')}</p>
-        <div className="bl-card" style={{ marginTop: 18 }}>
-            <Field label={t('ra_kind')}><select value={f.kind} onChange={x => setF({ ...f, kind: x.target.value, placeCode: '' })}><option value="hospital">{t('ra_k_hospital')}</option><option value="bank">{t('ra_k_bank')}</option></select></Field>
-            <Field label={t('su_place')} err={errs.placeCode}><select value={f.placeCode} onChange={x => set('placeCode', x.target.value)}><option value="">{list === null ? t('loading') : t('su_placePick')}</option>{(list || []).map(p => <option key={p.code} value={p.code}>{p.name} · {t('c_' + p.city)}</option>)}</select></Field>
-            <Field label={t('su_wc')} err={errs.workCode}><input dir="ltr" value={f.workCode} maxLength={30} autoComplete="off" placeholder="W-XXXXXXXX" onChange={x => set('workCode', x.target.value)} /></Field>
+        {!embed && <><div className="bl-eyebrow">{t('ra_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('su_title')}</h1><p className="bl-sub">{t('su_sub')}</p></>}
+        <div className="bl-card" style={{ marginTop: embed ? 0 : 18 }}>
+            {!embed && <Field label={t('ra_kind')}><select value={f.kind} onChange={x => setF({ ...f, kind: x.target.value, placeCode: '' })}><option value="hospital">{t('ra_k_hospital')}</option><option value="bank">{t('ra_k_bank')}</option></select></Field>}
+            <Field label={t('su_region')} err={errs.region}><select value={f.region} onChange={x => setF({ ...f, region: x.target.value, placeCode: '' })}><option value="">{t('su_regionPick')}</option>{GOVS.map(g => <option key={g.n} value={g.n}>{t('c_' + g.n)}</option>)}</select></Field>
+            <Field label={f.kind === 'hospital' ? t('su_fac') : t('su_place')} err={errs.placeCode}><select disabled={!f.region} value={f.placeCode} onChange={x => set('placeCode', x.target.value)}><option value="">{list === null ? t('loading') : t('su_placePick')}</option>
+                {regIn.map(p => <option key={p.code} value={p.code}>{p.name} ✓</option>)}
+                {others.map(({ x, i }) => <option key={'o' + i} value={'osm:' + i}>{lang === 'ar' && x.a ? x.a : x.n} ({t('su_notReg')})</option>)}</select></Field>
+            {f.region && list !== null && regIn.length === 0 && <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_noPlace')}</p>}
+            {f.kind === 'hospital' && f.region && <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_osmNote')}</p>}
+            {notReg && <p style={{ marginBottom: 14 }}><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p>}
+            <Field label={t('su_wc')} err={errs.workCode}><input dir="ltr" value={f.workCode} maxLength={8} autoComplete="off" placeholder="XXXXXXXX" onChange={x => set('workCode', x.target.value)} /></Field>
             <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_wcHelp')}</p>
-            {list !== null && list.length === 0 && <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_noPlace')}</p>}
             <Field label={t('tm_name')} err={errs.name}><input value={f.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field>
             <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={f.email} maxLength={150} onChange={x => set('email', x.target.value)} /></Field>
             <div className="bl-row2"><Field label={t('su_pw')} err={errs.password}><input type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={x => set('password', x.target.value)} /></Field>
@@ -541,7 +556,7 @@ function StaffSignupPage() {
                 {out === 'down' && <Down />}
             </div>
         </div>
-        <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to="/connexion">{t('ra_back')}</Link></p>
+        {!embed && <p className="bl-small" style={{ marginTop: 14 }}><Link className="bl-link" to="/connexion">{t('ra_back')}</Link></p>}
     </div>;
 }
 
@@ -549,7 +564,7 @@ function Bars({ rows, tr }: { rows: Cnt[]; tr?: (k: string) => string }) {
     const mx = Math.max(1, ...rows.map(r => r.count));
     return <div className="bl-bars">{rows.map(r => <div className="bl-bar" key={r.key}><span dir="auto">{tr ? tr(r.key) : r.key}</span><span><i style={{ width: Math.max(1, Math.round(100 * r.count / mx)) + '%' }} /></span><em dir="ltr">{r.count}</em></div>)}</div>;
 }
-function StatsView({ tab, s }: { tab: string; s: Stats | null }) {
+function StatsViewOld({ tab, s }: { tab: string; s: Stats | null }) {
     const { t } = useT(); const fd = useFmt();
     if (!s) return <p className="bl-muted">{t('loading')}</p>;
     const T = s.totals; const city = (c: string) => { const x = t('c_' + c); return x === 'c_' + c ? c : x; };
@@ -577,6 +592,90 @@ function StatsView({ tab, s }: { tab: string; s: Stats | null }) {
         <h3 style={{ margin: '14px 0 0' }}>{t('as_month')}</h3><Bars rows={P.newDonorsByMonth} />
         <p className="bl-small">{t('as_privacy')}</p>
     </div>;
+}
+
+/* ---------- Tableau de bord administrateur : graphiques SVG, chiffres comptés dans la base uniquement ---------- */
+const PAL = ['#3A6FF0', '#E63946', '#28C76F', '#F59E0B', '#7DB8FF', '#8B5CF6', '#14B8A6', '#EC4899'];
+const pct = (a: number, b: number) => b > 0 ? Math.round(100 * a / b) : 0;
+function Donut({ rows, colors, center }: { rows: { k: string; v: number }[]; colors?: string[]; center?: string }) {
+    const tot = rows.reduce((a, r) => a + r.v, 0); const R = 52, C = 2 * Math.PI * R; let off = 0;
+    return <div className="bl-donut"><svg viewBox="0 0 140 140" aria-hidden><circle cx="70" cy="70" r={R} fill="none" stroke="var(--line)" strokeWidth="18" />
+        {tot > 0 && rows.map((r, i) => { const len = C * r.v / tot; const el = <circle key={r.k} cx="70" cy="70" r={R} fill="none" stroke={(colors || PAL)[i % 8]} strokeWidth="18" strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-off} transform="rotate(-90 70 70)"><title>{r.k}: {r.v}</title></circle>; off += len; return el; })}
+        <text x="70" y="68" textAnchor="middle" className="bl-dn">{tot}</text><text x="70" y="86" textAnchor="middle" className="bl-dl">{center}</text></svg>
+        <ul>{rows.map((r, i) => <li key={r.k}><i style={{ background: (colors || PAL)[i % 8] }} /><span dir="auto">{r.k}</span><em dir="ltr">{r.v} · {pct(r.v, tot)}%</em></li>)}</ul></div>;
+}
+function Area({ rows, color, label, wide }: { rows: Cnt[]; color: string; label: (k: string) => string; wide?: boolean }) {
+    const W = wide ? 760 : 480, H = 170, L = 30, B = 24, T = 12, mx = Math.max(1, ...rows.map(r => r.count)); const step = (W - L - 8) / Math.max(1, rows.length - 1);
+    const x = (i: number) => L + i * step, y = (v: number) => T + (H - T - B) * (1 - v / mx);
+    const pts = rows.map((r, i) => `${x(i)},${y(r.count)}`); const id = 'g' + color.replace('#', '');
+    return <svg viewBox={`0 0 ${W} ${H}`} className="bl-area" role="img"><defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".35" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+        {(mx < 3 ? [0, 1] : [0, .5, 1]).map(f => <g key={f}><line x1={L} x2={W - 8} y1={y(mx * f)} y2={y(mx * f)} stroke="var(--line)" strokeDasharray="3 4" /><text x={L - 6} y={y(mx * f) + 4} textAnchor="end" className="bl-ax">{Math.round(mx * f)}</text></g>)}
+        <polygon points={`${x(0)},${y(0)} ${pts.join(' ')} ${x(rows.length - 1)},${y(0)}`} fill={`url(#${id})`} /><polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
+        {rows.map((r, i) => <g key={r.key}><circle cx={x(i)} cy={y(r.count)} r="3.5" fill="var(--surface)" stroke={color} strokeWidth="2"><title>{label(r.key)}: {r.count}</title></circle><text x={x(i)} y={H - 6} textAnchor="middle" className="bl-ax">{label(r.key)}</text></g>)}</svg>;
+}
+function Cols({ rows, color, label }: { rows: Cnt[]; color: string; label: (k: string) => string }) {
+    const mx = Math.max(1, ...rows.map(r => r.count));
+    return <div className="bl-cols2">{rows.map(r => <div key={r.key} title={`${label(r.key)}: ${r.count}`}><em dir="ltr">{r.count}</em><i style={{ height: Math.max(2, 100 * r.count / mx) + '%', background: color }} /><span>{label(r.key)}</span></div>)}</div>;
+}
+function Panel({ title, sub, children, wide }: { title: string; sub?: string; children: React.ReactNode; wide?: boolean }) {
+    return <section className={'bl-panel' + (wide ? ' wide' : '')}><h4>{title}</h4>{sub && <p className="bl-small">{sub}</p>}{children}</section>;
+}
+const ICO: Record<string, string> = { people: 'M16 19v-1.5a3.5 3.5 0 00-3.5-3.5h-5A3.5 3.5 0 004 17.5V19M10 11a3 3 0 100-6 3 3 0 000 6zM20 19v-1.5a3.5 3.5 0 00-2.5-3.3M15.5 5.2a3 3 0 010 5.6', check: 'M5 12.5l4.5 4.5L19 7.5', drop: 'M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z', flask: 'M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3', cal: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', hosp: 'M4 20V8l8-4 8 4v12M9 20v-6h6v6M12 8v3M10.5 9.5h3', bank: 'M12 21s-7-5.5-7-10.5a4 4 0 017-2.5 4 4 0 017 2.5C19 15.5 12 21 12 21z', staff: 'M12 12a4 4 0 100-8 4 4 0 000 8zM5 21a7 7 0 0114 0' };
+function Kpi({ k, v, label, note, tone, d }: { k: string; v: number; label: string; note?: string; tone: string; d?: number }) {
+    return <div className="bl-kpi2" style={{ ['--tone' as any]: tone }}><span className="ic" aria-hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={tone} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={ICO[k]} /></svg></span><b dir="ltr">{v}</b><span className="lb">{label}</span>
+        {d !== undefined && <em className={d > 0 ? 'up' : d < 0 ? 'dn' : ''} dir="ltr">{d > 0 ? '▲ +' : d < 0 ? '▼ ' : '= '}{d}</em>}{note && <small>{note}</small>}</div>;
+}
+function Dashboard({ s }: { s: Stats }) {
+    const { t, lang } = useT(); const fd = useFmt(); const T = s.totals; const any = s as any; const tr = any.trends || {}; const city = (c: string) => { const x = t('c_' + c); return x === 'c_' + c ? c : x; };
+    const mon = (k: string) => { const [y, m] = k.split('-'); return new Intl.DateTimeFormat(LOCALE[lang], { month: 'short' }).format(new Date(+y, +m - 1, 1)); };
+    const wd = (k: string) => new Intl.DateTimeFormat(LOCALE[lang], { weekday: 'short' }).format(new Date(2024, 0, 1 + (+k - 1)));
+    const last = (r?: Cnt[]) => (r && r.length ? r[r.length - 1].count : 0), prev = (r?: Cnt[]) => (r && r.length > 1 ? r[r.length - 2].count : 0);
+    const bt: any[] = [...(any.bloodTypes || [])].sort((a, b) => TYPES.indexOf(a.type) - TYPES.indexOf(b.type)); const mxBt = Math.max(1, ...bt.map(b => Math.max(b.eligible, b.units)));
+    const regs = [...s.regions].sort((a, b) => (b.donors + b.hospitals + b.banks) - (a.donors + a.hospitals + a.banks)); const topReg = regs.slice(0, 8);
+    const mxReg = Math.max(1, ...s.regions.map(r => r.donors));
+    const st = (r?: Cnt[]) => (r || []).map(x => ({ k: x.key.replace(/_/g, ' ').toLowerCase(), v: x.count }));
+    const stColor = (r?: Cnt[]) => (r || []).map(x => /APPROVED|BOOKED/.test(x.key) ? '#28C76F' : /REJECT|CANCEL/.test(x.key) ? '#E63946' : /PENDING/.test(x.key) ? '#F59E0B' : '#3A6FF0');
+    const none = <p className="bl-muted">{t('d_none')}</p>;
+    const hosTop = [...s.hospitals].sort((a, b) => b.unitsRequested - a.unitsRequested).slice(0, 6), banTop = [...s.banks].sort((a, b) => b.appointmentsBooked - a.appointmentsBooked).slice(0, 6);
+    const hosMx = Math.max(1, ...hosTop.map(h => h.unitsRequested)), banMx = Math.max(1, ...banTop.map(h => h.appointmentsBooked));
+    const hours: Cnt[] = (tr.appointmentsByHour || []).sort((a: Cnt, b: Cnt) => a.key.localeCompare(b.key)); const wdays: Cnt[] = [1, 2, 3, 4, 5, 6, 7].map(n => ({ key: String(n), count: ((tr.appointmentsByWeekday || []) as Cnt[]).find(x => x.key === String(n))?.count || 0 }));
+    return <div className="bl-dash">
+        <p className="bl-small" style={{ marginTop: 12 }}>{t('as_asof', { d: fd(s.generatedAt) })}</p>
+        <div className="bl-kpis2">
+            <Kpi k="people" tone="#3A6FF0" v={T.donors} label={t('as_k_donors')} note={t('d_withAcc', { n: T.donorsWithAccount })} d={last(tr.newDonorsByMonth)} />
+            <Kpi k="check" tone="#28C76F" v={T.donorsEligibleToday} label={t('as_k_donorsEligibleToday')} note={t('d_eligRate', { p: pct(T.donorsEligibleToday, T.donors) })} />
+            <Kpi k="drop" tone="#E63946" v={T.bloodRequests} label={t('as_k_bloodRequests')} note={t('d_vsPrev')} d={last(tr.bloodRequestsByMonth) - prev(tr.bloodRequestsByMonth)} />
+            <Kpi k="flask" tone="#E63946" v={T.unitsRequested} label={t('as_k_unitsRequested')} note={t('d_vsPrev')} d={last(tr.unitsRequestedByMonth) - prev(tr.unitsRequestedByMonth)} />
+            <Kpi k="cal" tone="#8B5CF6" v={T.appointmentsBooked} label={t('as_k_appointmentsBooked')} note={t('d_cancelRate', { p: pct(T.appointmentsCancelled, T.appointmentsBooked + T.appointmentsCancelled) })} />
+            <Kpi k="hosp" tone="#14B8A6" v={T.hospitals} label={t('as_k_hospitals')} />
+            <Kpi k="bank" tone="#F59E0B" v={T.banks} label={t('as_k_banks')} />
+            <Kpi k="staff" tone="#7DB8FF" v={T.staffActive} label={t('as_k_staffActive')} note={t('d_staffPend', { n: T.staffPending + T.institutionRequestsPending })} />
+        </div>
+        <div className="bl-grid">
+            <Panel wide title={t('d_reqTrend')} sub={t('d_last12')}><Area wide rows={tr.bloodRequestsByMonth || []} color="#E63946" label={mon} /></Panel>
+            <Panel title={t('d_donTrend')} sub={t('d_last12')}><Area rows={tr.newDonorsByMonth || []} color="#3A6FF0" label={mon} /></Panel>
+            <Panel title={t('d_unitsTrend')} sub={t('d_last12')}><Area rows={tr.unitsRequestedByMonth || []} color="#F59E0B" label={mon} /></Panel>
+            <Panel title={t('d_apptTrend')} sub={t('d_last12')}><Area rows={tr.appointmentsByMonth || []} color="#8B5CF6" label={mon} /></Panel>
+            <Panel title={t('d_btDonut')}>{s.people.donorsByBloodType.length ? <Donut rows={s.people.donorsByBloodType.map(x => ({ k: x.key, v: x.count }))} center={t('d_total')} /> : none}</Panel>
+            <Panel title={t('d_reqStatus')}>{s.requestsByStatus.length ? <Donut rows={st(s.requestsByStatus)} colors={stColor(s.requestsByStatus)} center={t('d_total')} /> : none}</Panel>
+            <Panel title={t('d_apptStatus')}>{any.appointmentsByStatus?.length ? <Donut rows={st(any.appointmentsByStatus)} colors={stColor(any.appointmentsByStatus)} center={t('d_total')} /> : none}</Panel>
+            <Panel wide title={t('d_supply')}>{bt.length ? <div className="bl-gbars">{bt.map(b => <div key={b.type} className="g"><div className="bars"><i title={`${t('d_eligible')}: ${b.eligible}`} style={{ height: 100 * b.eligible / mxBt + '%', background: '#28C76F' }} /><i title={`${t('d_units')}: ${b.units}`} style={{ height: 100 * b.units / mxBt + '%', background: '#E63946' }} /></div><span dir="ltr">{b.type}</span><small dir="ltr">{b.eligible} / {b.units}</small></div>)}
+                <div className="lg"><span><i style={{ background: '#28C76F' }} />{t('d_eligible')}</span><span><i style={{ background: '#E63946' }} />{t('d_units')}</span></div></div> : none}</Panel>
+            <Panel title={t('d_map')} sub={t('d_mapSub')}><svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="bl-tnmap" role="img"><path d={TN_PATH} fill="var(--b3)" stroke="var(--line)" strokeWidth="2" />
+                {GOVS.map(g => { const r = s.regions.find(x => x.city === g.n); const p = project(g.lat, g.lon); const n = r ? r.donors : 0; return <g key={g.n}><circle cx={p.x} cy={p.y} r={n > 0 ? 6 + 26 * Math.sqrt(n / mxReg) : 3} fill={n > 0 ? '#E63946' : 'var(--gr)'} fillOpacity={n > 0 ? .55 : .5} stroke="#fff" strokeWidth="1"><title>{city(g.n)}: {n} · {r ? r.hospitals : 0} / {r ? r.banks : 0}</title></circle>{n > 0 && <text x={p.x} y={p.y + 4} textAnchor="middle" className="bl-mapn">{n}</text>}</g>; })}</svg></Panel>
+            <Panel title={t('d_topReg')} sub={t('d_topRegSub')}>{topReg.length ? <div className="bl-bars">{topReg.map(r => <div className="bl-bar" key={r.city}><span>{city(r.city)}</span><span><i style={{ width: Math.max(2, 100 * r.donors / mxReg) + '%' }} /></span><em dir="ltr">{r.donors} · {r.hospitals}/{r.banks}</em></div>)}</div> : none}</Panel>
+            <Panel title={t('d_wd')}><Cols rows={wdays} color="#14B8A6" label={wd} /></Panel>
+            <Panel title={t('d_hr')}>{hours.length ? <Cols rows={hours} color="#7DB8FF" label={k => k + 'h'} /> : none}</Panel>
+            <Panel title={t('d_topHos')}>{hosTop.length ? <div className="bl-bars">{hosTop.map(h => <div className="bl-bar" key={h.code}><span dir="auto">{h.name}</span><span><i style={{ width: Math.max(2, 100 * h.unitsRequested / hosMx) + '%', background: '#E63946' }} /></span><em dir="ltr">{h.unitsRequested}</em></div>)}</div> : none}</Panel>
+            <Panel title={t('d_topBan')}>{banTop.length ? <div className="bl-bars">{banTop.map(h => <div className="bl-bar" key={h.code}><span dir="auto">{h.name}</span><span><i style={{ width: Math.max(2, 100 * h.appointmentsBooked / banMx) + '%', background: '#F59E0B' }} /></span><em dir="ltr">{h.appointmentsBooked}</em></div>)}</div> : none}</Panel>
+        </div>
+        <p className="bl-small" style={{ marginTop: 14 }}>{t('as_na')}{s.unmatched.bloodRequests + s.unmatched.appointments > 0 ? ' ' + t('as_unm', { n: s.unmatched.bloodRequests + s.unmatched.appointments }) : ''} {t('as_privacy')}</p>
+    </div>;
+}
+function StatsView({ tab, s }: { tab: string; s: Stats | null }) {
+    const { t } = useT();
+    if (!s) return <p className="bl-muted">{t('loading')}</p>;
+    return tab === 'over' ? <Dashboard s={s} /> : <StatsViewOld tab={tab} s={s} />;
 }
 
 function AdminPage() {

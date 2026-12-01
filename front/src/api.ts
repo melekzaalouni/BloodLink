@@ -194,9 +194,9 @@ export async function accountOf(role: Role, code: string): Promise<Account | nul
     return p ? { role, code: p.code, name: p.name, email: p.email, city: p.city } : null;
 }
 const placeOf = (p: any): Place => ({ code: p.code, name: p.name, city: p.city, email: '' });
-const livePlaces = async (kind: string): Promise<Place[]> => { const r = await acc('GET', '/api/v1/directory/' + kind); return r.status === 200 && Array.isArray(r.body) ? r.body.map(placeOf) : []; };
-export const listHospitals = async (): Promise<Place[]> => { if (isLive) return livePlaces('hospitals'); await wait(120); return db.hospitals.map(p => ({ ...p })); };
-export const listBanks = async (): Promise<Place[]> => { if (isLive) return livePlaces('banks'); await wait(120); return db.banks.map(p => ({ ...p })); };
+const livePlaces = async (kind: string, region?: string): Promise<Place[]> => { const r = await acc('GET', '/api/v1/directory/' + kind + (region ? '?region=' + encodeURIComponent(region) : '')); return r.status === 200 && Array.isArray(r.body) ? r.body.map(placeOf) : []; };
+export const listHospitals = async (region?: string): Promise<Place[]> => { if (isLive) return livePlaces('hospitals', region); await wait(120); return db.hospitals.filter(p => !region || p.city === region).map(p => ({ ...p })); };
+export const listBanks = async (region?: string): Promise<Place[]> => { if (isLive) return livePlaces('banks', region); await wait(120); return db.banks.filter(p => !region || p.city === region).map(p => ({ ...p })); };
 export const listDonors = async (): Promise<Donor[]> => { if (isLive) { const r = await acc('GET', '/api/v1/directory/donors'); return r.status === 200 && Array.isArray(r.body) ? r.body.map((d: any, i: number) => ({ id: i + 1, fullName: d.fullName, email: '', bloodType: d.bloodType, city: d.city, lastDonation: d.lastDonation || undefined })) : []; } await wait(150); return db.donors.map(d => ({ ...d })); };
 export type Profile = { name: string; email: string; phone: string; city: string };
 export async function getProfile(a: Account): Promise<Profile> {
