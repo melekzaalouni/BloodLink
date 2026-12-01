@@ -30,9 +30,10 @@ public class PasswordController {
     @PostMapping("/forgot")
     @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, String> forgot(@RequestBody ForgotRequest r) {
-        if (r != null && r.role() != null && r.code() != null && r.email() != null) {
+        if (r != null && r.role() != null && r.email() != null) {
             String role = r.role().toUpperCase();
-            accounts.identity(role, r.code().trim(), r.email().trim()).ifPresent(id -> {
+            // v6: the code is optional; without it, the e-mail alone designates the account.
+            (r.code() == null || r.code().isBlank() ? accounts.byEmail(role, r.email().trim()) : accounts.identity(role, r.code().trim(), r.email().trim())).ifPresent(id -> {
                 String temp = hasher.temporary();
                 Credential c = credentials.findByRoleAndCodeIgnoreCase(role, id.code()).orElse(new Credential(role, id.code(), ""));
                 c.setPasswordHash(hasher.hash(temp));
