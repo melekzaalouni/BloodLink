@@ -13,8 +13,12 @@ const db = {
     appts: seedAppts.map(a => ({ ...a })) as Appt[],
     reqs: [] as Req[],
     stock: seedStock.map(s => ({ ...s })) as Stock[],
+    bankStocks: {} as Record<string, Stock[]>,
     nd: 1, na: 1, nr: 1,
 };
+/* v7 : au-dessus de ce stock pour un groupe, une banque n'a plus besoin de donneurs de ce groupe (« Stock suffisant »). */
+export const STOCK_CAP = 50;
+const demoCap = (bankName: string, bloodType?: string) => { const b = db.banks.find(b => b.name === bankName); const s = b && bloodType ? (db.bankStocks[b.code] || []).find(s => s.bloodType === bloodType) : undefined; return s ? s.units >= STOCK_CAP : false; };
 export const demoStock = () => db.stock;
 export const isUrgent = (s: Stock) => s.units < s.threshold;
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -79,10 +83,34 @@ async function demo(method: string, path: string, body?: any): Promise<Res> {
             const days = (new Date(body.scheduledAt).getTime() - new Date(d.lastDonation).getTime()) / 864e5;
             if (days < 56) return done(method, path, t0, { status: 422, note: `Less than 56 days since the last donation (R3): ${Math.floor(days)} days` });
         }
+        if (demoCap(body.bankName, d.bloodType)) return done(method, path, t0, { status: 422, note: `Stock sufficient at this blood bank for blood type ${d.bloodType} (${STOCK_CAP}+ units)` });
         if (db.appts.some(o => o.status === 'BOOKED' && o.bankName === body.bankName && o.scheduledAt === body.scheduledAt)) return done(method, path, t0, { status: 409, note: 'Slot already booked' });
         const a: Appt = { id: db.na++, donorId: d.id, bankName: body.bankName, scheduledAt: body.scheduledAt, status: 'BOOKED' };
         db.appts.push(a);
         return done(method, path, t0, { status: 201, body: a });
+    }
+    /* v7 : déplacer ou annuler un rendez-vous (démonstration). */
+    if ((x = m(/^\/api\/v1\/donors\/(\d+)\/appointments\/(\d+)(\/cancel)?$/))) {
+        const d = db.donors.find(d => d.id === +x![1]);
+        if (!d) return done(method, path, t0, { status: 404, note: 'Donor not found' });
+        const a = db.appts.find(a => a.id === +x![2] && a.donorId === d.id);
+        if (!a) return done(method, path, t0, { status: 404, note: 'Appointment not found' });
+        if (method === 'POST' && x![3]) { a.status = 'CANCELLED'; return done(method, path, t0, { body: a }); }
+        if (method === 'PUT') {
+            const f: Record<string, string> = {};
+            if (!body.bankName?.trim()) f.bankName = 'must not be blank';
+            if (!body.scheduledAt) f.scheduledAt = 'must not be null';
+            if (Object.keys(f).length) return done(method, path, t0, { status: 400, fields: f });
+            if (a.status === 'CANCELLED') return done(method, path, t0, { status: 422, note: 'A cancelled appointment cannot be changed' });
+            if (d.lastDonation) {
+                const days = (new Date(body.scheduledAt).getTime() - new Date(d.lastDonation).getTime()) / 864e5;
+                if (days < 56) return done(method, path, t0, { status: 422, note: `Less than 56 days since the last donation (R3): ${Math.floor(days)} days` });
+            }
+            if (demoCap(body.bankName, d.bloodType)) return done(method, path, t0, { status: 422, note: `Stock sufficient at this blood bank for blood type ${d.bloodType} (${STOCK_CAP}+ units)` });
+            if (db.appts.some(o => o.id !== a.id && o.status === 'BOOKED' && o.bankName === body.bankName && o.scheduledAt === body.scheduledAt)) return done(method, path, t0, { status: 409, note: 'Slot already booked' });
+            a.bankName = body.bankName; a.scheduledAt = body.scheduledAt;
+            return done(method, path, t0, { body: a });
+        }
     }
     if (method === 'GET' && path === '/api/v1/needs/urgent') {
         if (flags.stockDown) return done(method, path, t0, { body: [], note: 'Stock injoignable : la liste est vide (repli).' });
@@ -271,6 +299,17 @@ export async function listOpenRequests(): Promise<OpenReq[]> {
     await wait(150);
     return db.reqs.filter(r => r.status !== 'REJECTED').map(r => ({ ...r, city: db.hospitals.find(h => h.code === r.hospitalCode)?.city || 'Tunis' }));
 }
+
+/* v7 : banques avec leurs besoins (stock par groupe), pour l'espace donneur. */
+export type BankNeed = { code: string; name: string; city: string; stock: (Stock & { urgent: boolean })[] };
+export async function listDonorBanks(): Promise<BankNeed[]> {
+    if (isLive) { const r = await acc('GET', '/api/v1/donor-banks'); return r.status === 200 && Array.isArray(r.body) ? r.body.map((b: any) => ({ code: b.code, name: b.name, city: b.city, stock: (b.stock || []).map((s: any) => ({ bloodType: s.bloodType, units: s.units, threshold: s.threshold, urgent: !!s.urgent })) })) : []; }
+    await wait(150);
+    return db.banks.map(b => ({ code: b.code, name: b.name, city: b.city, stock: (db.bankStocks[b.code] || db.stock).map(s => ({ ...s, urgent: s.units < s.threshold })) }));
+}
+/* v7 : annuler ou déplacer un rendez-vous. */
+export const cancelAppointment = (donorId: number, id: number) => call('POST', `/api/v1/donors/${donorId}/appointments/${id}/cancel`, {});
+export const moveAppointment = (donorId: number, id: number, bankName: string, scheduledAt: string) => call('PUT', `/api/v1/donors/${donorId}/appointments/${id}`, { bankName, scheduledAt });
 
 /* Créneaux pris dans un centre, par tous les utilisateurs (sans nom). */
 export async function bookedSlots(bankName: string, donorId: number): Promise<{ at: string; mine: boolean }[]> {

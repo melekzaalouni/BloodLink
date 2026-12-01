@@ -243,3 +243,15 @@ select{font:inherit}
 .bl-cols2{display:flex;gap:6px;align-items:flex-end;height:150px;margin-top:10px;border-bottom:1px solid var(--line)}.bl-cols2>div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;min-width:0;position:relative}
 .bl-cols2 i{display:block;width:70%;max-width:26px;border-radius:5px 5px 0 0}.bl-cols2 em{font-style:normal;font-size:11px;color:var(--sub)}.bl-cols2 span{position:absolute;top:100%;margin-top:4px;font-size:10px;color:var(--gr);white-space:nowrap}
 .bl-panel:has(.bl-cols2){padding-bottom:30px}
+
+/* v7 donneur : bandeau d'urgence, étapes de réservation, badge « stock suffisant » (mobile d'abord). */
+.bl-banner{display:flex;flex-direction:column;gap:4px;background:#E63946;color:#fff;border-radius:14px;padding:14px 18px;margin:0 0 18px;font-size:15px;animation:bl-in .4s cubic-bezier(.2,.7,.2,1)}
+.bl-banner b{font-size:16.5px}
+.bl-banner span{opacity:.92;font-size:13.5px}
+.bl-stepbar{display:flex;gap:6px;margin:0 0 18px}
+.bl-stepbar span{flex:1;min-width:0;text-align:center;padding:8px 4px;border-radius:9px;background:var(--b3);color:var(--gr);font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bl-stepbar span.on{background:var(--b1);color:#fff}
+.bl-stepbar span.done{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.bl-fullbadge{display:inline-block;border-radius:8px;background:var(--b3);color:var(--gr);font-weight:700;padding:3px 10px;font-size:12.5px;margin-top:4px}
+.bl-hist li .bl-btn.sm{flex:none}
+@media(min-width:560px){.bl-stepbar span{font-size:13.5px;padding:8px 10px}}

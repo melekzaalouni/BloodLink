@@ -44,7 +44,7 @@ public class BankStockSeeder implements CommandLineRunner {
     }
 
     /** Creates the missing rows of one bank; safe to call several times. */
-    void ensureRows(String bankCode) {
+    public void ensureRows(String bankCode) {
         INITIAL.forEach((type, units) -> {
             if (stocks.findByPlaceCodeIgnoreCaseAndBloodType(bankCode, type).isEmpty()) {
                 stocks.save(new BankStock(bankCode, type, units, DEFAULT_THRESHOLD));

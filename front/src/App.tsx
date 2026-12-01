@@ -5,7 +5,7 @@ import { LiveMap } from './LiveMap';
 import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq, listDonorBanks, BankNeed, cancelAppointment, moveAppointment, STOCK_CAP } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -225,50 +225,138 @@ type Loc = { lat: number; lon: number; gps: boolean };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-function Appointments({ acct, loc, pre }: { acct: Account; loc: Loc; pre?: string }) {
-    const { t, lang } = useT(); const fe = useFe(); const fd = useFmt(); const id = acct.donorId!;
-    const [d, setD] = useState<Donor | null>(null); const [banks, setBanks] = useState<Place[]>([]); const [bank, setBank] = useState(pre || '');
-    const days = Array.from({ length: 14 }, (_, i) => { const x = new Date(); x.setDate(x.getDate() + i + 1); return x; });
+const next14 = () => Array.from({ length: 14 }, (_, i) => { const x = new Date(); x.setDate(x.getDate() + i + 1); return x; });
+
+/* Banques triées par distance, avec l'état du stock pour le groupe du donneur. */
+type BankRow = { b: BankNeed; d: number; mine?: { units: number; urgent: boolean }; needs: string[]; full: boolean };
+const bankRows = (banks: BankNeed[], bt: string, can: string[], loc: Loc): BankRow[] =>
+    banks.map(b => {
+        const mine = b.stock.find(s => s.bloodType === bt);
+        return { b, d: km(loc, cityOf(b.city)!), mine, needs: b.stock.filter(s => s.urgent && can.includes(s.bloodType)).map(s => s.bloodType), full: !!mine && mine.units >= STOCK_CAP };
+    }).sort((x, y) => x.d - y.d);
+
+/* Étapes 2 et 3 : choix du créneau, puis confirmation. Étape 1 = la banque. */
+function Book({ acct, loc, pre, goRdv }: { acct: Account; loc: Loc; pre: string; goRdv: () => void }) {
+    const { t, lang } = useT(); const fd = useFmt(); const id = acct.donorId!;
+    const [d, setD] = useState<Donor | null>(null); const [bt, setBt] = useState('');
+    const [banks, setBanks] = useState<BankNeed[] | null>(null); const [bank, setBank] = useState(pre || '');
+    const [step, setStep] = useState(pre ? 2 : 1);
+    const days = next14();
     const [day, setDay] = useState(dayKey(days[0])); const [slot, setSlot] = useState(''); const [taken, setTaken] = useState<{ at: string; mine: boolean }[]>([]);
-    const [res, setRes] = useState<Res | null>(null); const [list, setList] = useState<Appt[]>([]); const [pick, setPick] = useState(false);
-    useEffect(() => { call('GET', `/api/v1/donors/${id}`).then(r => r.status === 200 && setD(r.body)); listBanks().then(b => setBanks([...b].sort((x, y) => km(loc, cityOf(x.city)!) - km(loc, cityOf(y.city)!)))); }, [id]);
-    const load = () => call('GET', `/api/v1/donors/${id}/appointments`).then(r => { if (r.status === 200) setList(r.body); });
-    const loadTaken = () => bank ? bookedSlots(bank, id).then(setTaken) : setTaken([]);
-    useEffect(() => { load(); }, [id]);
-    useEffect(() => { loadTaken(); setSlot(''); }, [bank]);
-    const book = async () => {
-        if (!bank || !slot) { setPick(true); setRes(null); return; } setPick(false);
-        const r = await call('POST', `/api/v1/donors/${id}/appointments`, { bankName: bank, scheduledAt: `${day}T${slot}` }); setRes(r);
-        if (r.status === 201) { load(); setSlot(''); } loadTaken();
-    };
-    const e = fe(res);
+    const [res, setRes] = useState<Res | null>(null); const [pick, setPick] = useState(false); const [busy, setBusy] = useState(false); const [done, setDone] = useState<Appt | null>(null);
+    useEffect(() => { call('GET', `/api/v1/donors/${id}`).then(r => { if (r.status === 200) { setD(r.body); setBt(r.body.bloodType); } }); listDonorBanks().then(setBanks); }, [id]);
+    useEffect(() => { bank ? bookedSlots(bank, id).then(setTaken) : setTaken([]); setSlot(''); }, [bank]);
+    const can = bt ? GIVE[bt] : [];
+    const rows = banks ? bankRows(banks, bt, can, loc) : [];
     const next = d?.lastDonation ? new Date(new Date(d.lastDonation).getTime() + 56 * 864e5).toISOString() : '';
     const state = (h: string) => taken.find(x => x.at === `${day}T${h}`);
     const dl = (x: Date) => x.toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short' });
-    return <div className="bl-cols">
-        <div className="bl-card">
+    const book = async () => {
+        if (!slot) { setPick(true); setRes(null); return; } setPick(false); setBusy(true);
+        const r = await call('POST', `/api/v1/donors/${id}/appointments`, { bankName: bank, scheduledAt: `${day}T${slot}` }); setBusy(false); setRes(r);
+        if (r.status === 201) { setDone(r.body); setStep(3); }
+    };
+    const full422 = res?.status === 422 && String(res.note || '').toLowerCase().includes('stock sufficient');
+    return <div>
+        <div className="bl-stepbar" aria-hidden><span className={step === 1 ? 'on' : 'done'}>{t('b_step1')}</span><span className={step === 2 ? 'on' : step > 2 ? 'done' : ''}>{t('b_step2')}</span><span className={step === 3 ? 'on' : ''}>{t('b_step3')}</span></div>
+        {step === 1 && <div>
+            <p className="bl-small" style={{ marginBottom: 14 }}>{t('b_pickBank')}</p>
+            {banks === null || !bt ? <p className="bl-muted">{t('loading')}</p> : rows.length === 0 ? <p className="bl-muted">{t('nb_none')}</p> :
+                <ul className="bl-hist bl-near">{rows.map(({ b, d: dist, mine, needs, full }) => <li key={b.code}>
+                    <span className="bl-kind bank" aria-hidden /><span style={{ flex: 1 }}><b>{b.name}</b>{needs.length > 0 && <> {' '}<span className="bl-urgent-tag">{t('urgentTag')}</span></>}<br />
+                        <span className="bl-muted">{t('c_' + b.city)} · {t('n_away', { n: Math.max(1, Math.round(dist)) })}</span>
+                        {needs.length > 0 && <><br /><span className="bl-small">{t('nb_need', { types: needs.join(' ') })}</span></>}
+                        {full && <><br /><span className="bl-fullbadge">{t('nb_full')}</span></>}
+                        {!full && mine && <><br /><span className="bl-small">{t('nb_mine', { type: bt, n: mine.units })}</span></>}</span>
+                    <button className="bl-btn sm" disabled={full} onClick={() => { setBank(b.name); setStep(2); setRes(null); }}>{t('nb_pick')}</button>
+                </li>)}</ul>}
+        </div>}
+        {step === 2 && <div className="bl-card" style={{ maxWidth: 560 }}>
+            <p style={{ margin: '0 0 14px' }}><b>{bank}</b> <button className="bl-link" onClick={() => { setStep(1); setRes(null); }}>{t('b_change')}</button></p>
             {d?.lastDonation && <p className="bl-small" style={{ margin: '0 0 14px' }}>{t('b_last', { d: fd(d.lastDonation), n: fd(next) })}</p>}
-            <Field label={t('b_bank')} err={e.bankName}><select value={bank} onChange={x => { setBank(x.target.value); setPick(false); }}><option value="">{t('b_bankPick')}</option>{banks.map(b => <option key={b.code} value={b.name}>{b.name} · {t('c_' + b.city)}</option>)}</select></Field>
             <div className="bl-f"><span>{t('b_day')}</span>
                 <div className="bl-days" role="group">{days.map(x => <button type="button" key={dayKey(x)} aria-pressed={day === dayKey(x)} onClick={() => { setDay(dayKey(x)); setSlot(''); setPick(false); }}>{dl(x)}</button>)}</div></div>
             <div className="bl-f"><span>{t('b_time')}</span>
-                <div className="bl-slots" role="group" dir="ltr">{SLOTS.map(h => { const st = state(h); return <button type="button" key={h} className={st ? 'taken' : ''} disabled={!!st || !bank} aria-pressed={slot === h} onClick={() => { setSlot(h); setPick(false); }}>
-                    <b>{h}</b><small>{st ? (st.mine ? t('b_mineSlot') : t('b_taken')) : ''}</small></button>; })}</div>
-                {!bank && <small className="bl-muted">{t('b_pickBankFirst')}</small>}</div>
-            <button className="bl-btn" onClick={book}>{t('b_btn')}</button>
+                <div className="bl-slots" role="group" dir="ltr">{SLOTS.map(h => { const st = state(h); return <button type="button" key={h} className={st ? 'taken' : ''} disabled={!!st} aria-pressed={slot === h} onClick={() => { setSlot(h); setPick(false); }}>
+                    <b>{h}</b><small>{st ? (st.mine ? t('b_mineSlot') : t('b_taken')) : ''}</small></button>; })}</div></div>
+            <button className="bl-btn" disabled={busy} onClick={book}>{busy ? t('wait') : t('b_btn')}</button>
             <div style={{ marginTop: 16 }}>
                 {pick && <Notice tone="wait" title={t('b_pickSlot')} />}
-                {res?.status === 201 && <Notice tone="ok" title={t('b_ok')}>{t('b_okText', { bank: res.body.bankName })}</Notice>}
+                {full422 && <Notice tone="wait" title={t('b_full')}>{t('b_fullText')}</Notice>}
                 {res?.status === 409 && <Notice tone="wait" title={t('b_takenErr')} />}
-                {res?.status === 422 && <Notice tone="wait" title={t('b_early')}>{t('b_earlyText', { n: fd(next) })}</Notice>}
+                {res?.status === 422 && !full422 && <Notice tone="wait" title={t('b_early')}>{t('b_earlyText', { n: fd(next) })}</Notice>}
                 {res?.status === 400 && <Notice tone="bad" title={t('b_missing')}>{t('e_fixText')}</Notice>}
                 {res?.status === 404 && <Notice tone="bad" title={t('b_nodonor')} />}
                 {res?.status === 0 && <Down />}
             </div>
-        </div>
-        <div><h3 style={{ margin: '0 0 8px' }}>{t('b_mine')}</h3>
-            {list.length === 0 ? <p className="bl-muted">{t('b_none')}</p> : <ul className="bl-hist">{list.map(a => <li key={a.id}><span className="bl-bt bl-ok">{a.status === 'BOOKED' ? t('b_booked') : t('b_cancelled')}</span><span><b>{a.bankName}</b><br /><span className="bl-muted" dir="ltr">{fd(a.scheduledAt, false)} · {a.scheduledAt.slice(11, 16)}</span></span></li>)}</ul>}
-        </div>
+        </div>}
+        {step === 3 && done && <div className="bl-card" style={{ maxWidth: 560, textAlign: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}><Drop s={44} /></div>
+            <h3 style={{ margin: '0 0 8px' }}>{t('b_ok')}</h3>
+            <p className="bl-sub" style={{ marginBottom: 20 }}>{t('b_confirmText', { day: fd(done.scheduledAt), time: done.scheduledAt.slice(11, 16), bank: done.bankName })}</p>
+            <button className="bl-btn" onClick={goRdv}>{t('b_seeRdv')}</button>{' '}
+            <button className="bl-btn ghost" onClick={() => { setDone(null); setRes(null); setSlot(''); setBank(''); setStep(1); }}>{t('b_another')}</button>
+        </div>}
+    </div>;
+}
+
+/* Mes rendez-vous : voir, déplacer, annuler. En dessous, l'historique. */
+function MyAppointments({ acct }: { acct: Account }) {
+    const { t, lang } = useT(); const fd = useFmt(); const id = acct.donorId!;
+    const [list, setList] = useState<Appt[] | null>(null); const [msg, setMsg] = useState<[Tone, string] | null>(null);
+    const [ask, setAsk] = useState(0); const [edit, setEdit] = useState(0); const [busy, setBusy] = useState(false);
+    const days = next14();
+    const [eday, setEday] = useState(dayKey(days[0])); const [eslot, setEslot] = useState(''); const [taken, setTaken] = useState<{ at: string; mine: boolean }[]>([]);
+    const [err, setErr] = useState<'' | 'taken' | 'early' | 'full' | 'down'>('');
+    const load = () => call('GET', `/api/v1/donors/${id}/appointments`).then(r => { if (r.status === 200) setList(r.body); });
+    useEffect(() => { load(); }, [id]);
+    const now = dayKey(new Date()) + 'T' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
+    const up = (list || []).filter(a => a.status === 'BOOKED' && a.scheduledAt >= now).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+    const past = (list || []).filter(a => !(a.status === 'BOOKED' && a.scheduledAt >= now)).sort((a, b) => b.scheduledAt.localeCompare(a.scheduledAt));
+    const dl = (x: Date) => x.toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short' });
+    const startEdit = (a: Appt) => { setEdit(a.id); setAsk(0); setErr(''); const k = a.scheduledAt.slice(0, 10); setEday(k >= dayKey(days[0]) ? k : dayKey(days[0])); setEslot(''); bookedSlots(a.bankName, id).then(setTaken); };
+    const cancel = async (a: Appt) => { setBusy(true); const r = await cancelAppointment(id, a.id); setBusy(false); setAsk(0); if (r.status === 200) { setMsg(['ok', t('r_cancelledOk')]); load(); } else setMsg(['bad', t('e_srvTitle')]); };
+    const save = async (a: Appt) => {
+        if (!eslot) { setErr('taken'); return; } setBusy(true); setErr('');
+        const r = await moveAppointment(id, a.id, a.bankName, `${eday}T${eslot}`); setBusy(false);
+        if (r.status === 200) { setEdit(0); setMsg(['ok', t('r_movedOk')]); load(); }
+        else if (r.status === 409) setErr('taken');
+        else if (r.status === 422) setErr(String(r.note || '').toLowerCase().includes('stock sufficient') ? 'full' : 'early');
+        else if (r.status === 0) setErr('down'); else setErr('taken');
+    };
+    if (list === null) return <p className="bl-muted">{t('loading')}</p>;
+    return <div style={{ maxWidth: 640 }}>
+        <h3 style={{ margin: '0 0 8px' }}>{t('r_upcoming')}</h3>
+        {msg && <div style={{ marginBottom: 14 }}><Notice tone={msg[0]} title={msg[1]} /></div>}
+        {up.length === 0 ? <p className="bl-muted">{t('r_noneUp')}</p> : <ul className="bl-hist">{up.map(a => <li key={a.id} style={{ flexWrap: 'wrap' }}>
+            <span className="bl-bt bl-ok">{t('b_booked')}</span>
+            <span style={{ flex: 1, minWidth: 180 }}><b>{a.bankName}</b><br /><span className="bl-muted" dir="ltr">{fd(a.scheduledAt, false)} · {a.scheduledAt.slice(11, 16)}</span></span>
+            {edit !== a.id && ask !== a.id && <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="bl-btn ghost sm" disabled={busy} onClick={() => startEdit(a)}>{t('r_modify')}</button>
+                <button className="bl-btn ghost sm" disabled={busy} onClick={() => { setAsk(a.id); setEdit(0); }}>{t('r_cancel')}</button></span>}
+            {ask === a.id && <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><span className="bl-small">{t('r_askCancel')}</span>
+                <button className="bl-btn red sm" disabled={busy} onClick={() => cancel(a)}>{t('r_yes')}</button>
+                <button className="bl-btn ghost sm" disabled={busy} onClick={() => setAsk(0)}>{t('r_no')}</button></span>}
+            {edit === a.id && <div style={{ flexBasis: '100%', marginTop: 12 }}>
+                <p className="bl-small" style={{ margin: '0 0 10px' }}>{t('r_newSlot', { bank: a.bankName })}</p>
+                <div className="bl-days" role="group">{days.map(x => <button type="button" key={dayKey(x)} aria-pressed={eday === dayKey(x)} onClick={() => { setEday(dayKey(x)); setEslot(''); setErr(''); }}>{dl(x)}</button>)}</div>
+                <div className="bl-slots" role="group" dir="ltr" style={{ marginTop: 10 }}>{SLOTS.map(h => { const st = taken.find(y => y.at === `${eday}T${h}`); const isCur = `${eday}T${h}` === a.scheduledAt; return <button type="button" key={h} className={st && !isCur ? 'taken' : ''} disabled={(!!st && !isCur) || isCur} aria-pressed={eslot === h} onClick={() => { setEslot(h); setErr(''); }}>
+                    <b>{h}</b><small>{isCur ? t('b_mineSlot') : st ? (st.mine ? t('b_mineSlot') : t('b_taken')) : ''}</small></button>; })}</div>
+                <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button className="bl-btn sm" disabled={busy || !eslot} onClick={() => save(a)}>{busy ? t('wait') : t('r_save')}</button>
+                    <button className="bl-btn ghost sm" disabled={busy} onClick={() => { setEdit(0); setErr(''); }}>{t('r_close')}</button></div>
+                <div style={{ marginTop: 10 }}>
+                    {err === 'taken' && <Notice tone="wait" title={t('b_takenErr')} />}
+                    {err === 'early' && <Notice tone="wait" title={t('b_early')} />}
+                    {err === 'full' && <Notice tone="wait" title={t('b_full')}>{t('b_fullText')}</Notice>}
+                    {err === 'down' && <Down />}
+                </div>
+            </div>}
+        </li>)}</ul>}
+        <h3 style={{ margin: '26px 0 8px' }}>{t('r_history')}</h3>
+        {past.length === 0 ? <p className="bl-muted">{t('b_none')}</p> : <ul className="bl-hist">{past.map(a => <li key={a.id}>
+            <span className={'bl-bt' + (a.status === 'BOOKED' ? '' : '')}>{a.status === 'BOOKED' ? t('r_past') : t('b_cancelled')}</span>
+            <span style={{ flex: 1 }}><b>{a.bankName}</b><br /><span className="bl-muted" dir="ltr">{fd(a.scheduledAt, false)} · {a.scheduledAt.slice(11, 16)}</span></span></li>)}</ul>}
     </div>;
 }
 
@@ -291,11 +379,11 @@ function NearMapSvg({ loc, pts, sel, onSel }: { loc: Loc; pts: MapPt[]; sel: str
 }
 
 function Near({ acct, loc, setLoc, go }: { acct: Account; loc: Loc; setLoc: (l: Loc) => void; go: (bank?: string) => void }) {
-    const { t } = useT(); const [reqs, setReqs] = useState<OpenReq[] | null>(null); const [need, setNeed] = useState<string[]>([]); const [gmsg, setGmsg] = useState<[Tone, string] | null>(null);
-    const [bt, setBt] = useState(''); const [banks, setBanks] = useState<Place[]>([]); const [stock, setStock] = useState<Stock[] | null>(null); const [sel, setSel] = useState('');
+    const { t } = useT(); const [reqs, setReqs] = useState<OpenReq[] | null>(null); const [gmsg, setGmsg] = useState<[Tone, string] | null>(null);
+    const [bt, setBt] = useState(''); const [banks, setBanks] = useState<BankNeed[] | null>(null); const [sel, setSel] = useState('');
     const home = cityOf(acct.city)!;
     const region = (() => { let b = home, bd = Infinity; for (const c of CITIES) { const d = km(loc, c); if (d < bd) { bd = d; b = c; } } return bd <= 120 ? b : home; })();
-    useEffect(() => { listOpenRequests().then(setReqs); listBanks().then(setBanks); getStocks().then(setStock); call('GET', '/api/v1/needs/urgent').then(r => setNeed((r.body || []).map((x: any) => x.bloodType))); call('GET', `/api/v1/donors/${acct.donorId}`).then(r => r.status === 200 && setBt(r.body.bloodType)); }, []);
+    useEffect(() => { listOpenRequests().then(setReqs); listDonorBanks().then(setBanks); call('GET', `/api/v1/donors/${acct.donorId}`).then(r => r.status === 200 && setBt(r.body.bloodType)); }, []);
     const gps = () => {
         if (!navigator.geolocation) { setGmsg(['wait', t('n_gpsFail', { city: t('c_' + acct.city) })]); return; }
         try {
@@ -305,17 +393,18 @@ function Near({ acct, loc, setLoc, go }: { acct: Account; loc: Loc; setLoc: (l: 
     };
     useEffect(() => { if (!loc.gps) gps(); }, []);
     const can = bt ? GIVE[bt] : [];
+    const rows = banks ? bankRows(banks, bt, can, loc) : [];
+    const urgentTypes = TYPES.filter(ty => can.includes(ty) && rows.some(r => r.b.stock.some(s => s.bloodType === ty && s.urgent)));
     const hrows = (reqs || []).filter(r => can.includes(r.bloodType) && r.city === region.n).map(r => ({ r, d: km(loc, cityOf(r.city)!) })).sort((a, b) => a.d - b.d);
-    const short = stock && bt ? stock.find(s => s.bloodType === bt && isUrgent(s)) : undefined;
-    const brows = short ? banks.filter(b => b.city === region.n).map(b => ({ b, d: km(loc, cityOf(b.city)!) })).sort((a, b) => a.d - b.d) : [];
     const pts: MapPt[] = [
         ...hrows.map(({ r, d }) => ({ key: 'h' + r.id, kind: 'hospital' as const, name: r.hospitalName, city: r.city, d, note: `${r.bloodType} · ${U(t, r.units)}` })),
-        ...brows.map(({ b, d }) => ({ key: 'b' + b.code, kind: 'bank' as const, name: b.name, city: b.city, d, note: t('m_bankNeed', { type: bt, n: short!.units }) })),
+        ...rows.map(({ b, d, needs, mine }) => ({ key: 'b' + b.code, kind: 'bank' as const, name: b.name, city: b.city, d, note: needs.length ? t('nb_need', { types: needs.join(' ') }) : mine ? t('nb_mine', { type: bt, n: mine.units }) : t('nb_ok') })),
     ];
     const cur = pts.find(p => p.key === sel);
-    const ready = reqs !== null && stock !== null && !!bt;
+    const ready = reqs !== null && banks !== null && !!bt;
     return <div>
-        <p className="bl-small" style={{ marginBottom: 14 }}>{bt ? t('n_intro3', { type: bt }) : t('n_intro')}</p>
+        {ready && urgentTypes.length > 0 && <div className="bl-banner" role="alert"><b>{t('urg_banner', { types: urgentTypes.join('  ') })}</b><span>{t('urg_bannerSub')}</span></div>}
+        <p className="bl-small" style={{ marginBottom: 14 }}>{bt ? t('n_intro4', { type: bt }) : t('n_intro')}</p>
         <div className="bl-locbar">
             <span className="bl-small">{t('n_from', { where: loc.gps ? t('n_fromGps') : t('n_fromCity', { city: t('c_' + acct.city) }) })}</span>
             <span className="bl-small"><b>{t('n_region', { city: t('c_' + region.n) })}</b></span>
@@ -329,10 +418,20 @@ function Near({ acct, loc, setLoc, go }: { acct: Account; loc: Loc; setLoc: (l: 
             <div>
                 <div className="bl-mapinfo" aria-live="polite">{cur ? <><b>{cur.name}</b><br /><span className="bl-muted">{t('c_' + cur.city)} · {t('n_away', { n: Math.max(1, Math.round(cur.d)) })}</span><br /><span>{cur.note}</span>
                     {cur.kind === 'bank' && <div style={{ marginTop: 10 }}><button className="bl-btn sm" onClick={() => go(cur.name)}>{t('n_book')}</button></div>}</> : <span className="bl-muted">{t('m_pick')}</span>}</div>
-                {pts.length === 0 ? <Notice tone="ok" title={t('n_none')}>{t('n_noneText')}</Notice> :
-                    <ul className="bl-hist bl-near">{pts.map(p => <li key={p.key} className={sel === p.key ? 'sel' : ''} onClick={() => setSel(p.key)}><span className={'bl-kind ' + p.kind} aria-hidden /><span style={{ flex: 1 }}><b>{p.name}</b>{p.kind === 'hospital' && need.some(n => p.note.startsWith(n)) && <>{' '}<span className="bl-urgent-tag">{t('urgentTag')}</span></>}<br /><span className="bl-muted">{p.kind === 'hospital' ? t('m_hospShort') : t('m_bankShort')} · {t('c_' + p.city)} · {t('n_away', { n: Math.max(1, Math.round(p.d)) })}</span></span></li>)}</ul>}
+                {rows.length === 0 && pts.length === 0 ? <Notice tone="ok" title={t('nb_none')} /> :
+                    <ul className="bl-hist bl-near">{rows.map(({ b, d, needs, mine, full }) => <li key={b.code} className={sel === 'b' + b.code ? 'sel' : ''} onClick={() => setSel('b' + b.code)}>
+                        <span className="bl-kind bank" aria-hidden /><span style={{ flex: 1 }}><b>{b.name}</b>{needs.length > 0 && <>{' '}<span className="bl-urgent-tag">{t('urgentTag')}</span></>}<br />
+                            <span className="bl-muted">{t('m_bankShort')} · {t('c_' + b.city)} · {t('n_away', { n: Math.max(1, Math.round(d)) })}</span>
+                            {needs.length > 0 && <><br /><span className="bl-small">{t('nb_need', { types: needs.join(' ') })}</span></>}
+                            {full ? <><br /><span className="bl-fullbadge">{t('nb_full')}</span></> : mine && <><br /><span className="bl-small">{t('nb_mine', { type: bt, n: mine.units })}</span></>}</span>
+                        <button className="bl-btn sm" disabled={full} onClick={e => { e.stopPropagation(); go(b.name); }}>{t('n_book')}</button>
+                    </li>)}
+                    {hrows.map(({ r, d }) => <li key={'h' + r.id} className={sel === 'h' + r.id ? 'sel' : ''} onClick={() => setSel('h' + r.id)}>
+                        <span className="bl-kind hospital" aria-hidden /><span style={{ flex: 1 }}><b>{r.hospitalName}</b>{' '}<span className="bl-urgent-tag">{t('urgentTag')}</span><br />
+                            <span className="bl-muted">{t('m_hospShort')} · {t('c_' + r.city)} · {t('n_away', { n: Math.max(1, Math.round(d)) })}</span><br />
+                            <span className="bl-small">{r.bloodType} · {U(t, r.units)}</span></span>
+                    </li>)}</ul>}
             </div></div>}
-        <div style={{ marginTop: 20 }}><button className="bl-btn" onClick={() => go()}>{t('n_book')}</button></div>
     </div>;
 }
 
@@ -370,13 +469,14 @@ function Profile({ acct }: { acct: Account }) {
 function Donneur() {
     const { t } = useT(); const { acct } = useAuth(); const a = acct!; const [tab, setTab] = useState('near'); const [pre, setPre] = useState('');
     const home = cityOf(a.city)!; const [loc, setLoc] = useState<Loc>({ lat: home.lat, lon: home.lon, gps: false });
-    const tabs: [string, string][] = [['near', t('d_tabNear')], ['rdv', t('d_tabBook')], ['me', t('d_tabMe')]];
+    const tabs: [string, string][] = [['near', t('d_tabNear')], ['book', t('d_tabBook')], ['rdv', t('b_mine')], ['me', t('d_tabMe')]];
     return <>
         <div className="bl-eyebrow">{t('d_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: a.name })}</h1>
-        <p className="bl-sub">{t('d_sub')}</p>
+        <p className="bl-sub">{t('d_sub2')}</p>
         <div className="bl-tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'near' && <Near acct={a} loc={loc} setLoc={setLoc} go={b => { setPre(b || ''); setTab('rdv'); }} />}
-        {tab === 'rdv' && <Appointments acct={a} loc={loc} pre={pre} />}
+        {tab === 'near' && <Near acct={a} loc={loc} setLoc={setLoc} go={b => { setPre(b || ''); setTab('book'); }} />}
+        {tab === 'book' && <Book key={pre} acct={a} loc={loc} pre={pre} goRdv={() => setTab('rdv')} />}
+        {tab === 'rdv' && <MyAppointments acct={a} />}
         {tab === 'me' && <Profile acct={a} />}
     </>;
 }
