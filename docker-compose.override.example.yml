@@ -1,0 +1,11 @@
+# EXEMPLE sans secret. Copie ce fichier en docker-compose.override.yml (il reste sur ton PC, jamais sur GitHub) et remplace les valeurs entre < >.
+# Attention : une espace après chaque deux-points, et la même indentation sur toutes les lignes de "environment".
+services:
+  donor-service:
+    ports:
+      - "8081:8081"
+    environment:
+      BLOODLINK_ACCESS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      BLOODLINK_ACCESS_SECRET: "<une longue phrase secrète, 32 caractères au moins>"
+      BLOODLINK_ACCESS_ADMIN_EMAIL: "<e-mail de l'administrateur>"
+      BLOODLINK_ACCESS_ADMIN_PASSWORD: "<mot de passe administrateur, 8 caractères au moins>"
