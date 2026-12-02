@@ -1,17 +1,30 @@
-
 # BloodLink
 
 BloodLink est une plateforme de gestion du don de sang construite en microservices (Spring Boot 3, Java 17).
 
-Elle met en relation trois acteurs : les **donneurs**, qui s'inscrivent et réservent un rendez-vous de don ; les **hôpitaux**, qui expriment des besoins en sang ; et les **banques de sang**, qui gèrent leur stock.
+Elle met en relation trois acteurs : les **donneurs**, qui s'inscrivent et réservent un rendez-vous de don ; les **hôpitaux**, qui envoient des demandes de sang à une banque précise ; et les **banques de sang**, qui gèrent leur stock et répondent aux demandes. Un **administrateur** valide les comptes d'établissement.
 
-Chaque service utilise le protocole adapté à son rôle : REST pour les donneurs, gRPC pour le stock et SOAP pour les échanges avec les hôpitaux. L'API Gateway constitue le point d'entrée des services.
+Chaque service utilise le protocole adapté à son rôle : REST pour les donneurs, gRPC pour le stock et SOAP pour les échanges avec les hôpitaux. L'API Gateway constitue le point d'entrée REST.
+
+## Sommaire
+
+- [Architecture](#architecture)
+- [Lancer le projet](#lancer-le-projet)
+- [URLs utiles](#urls-utiles)
+- [Donor Service (REST)](#donor-service-rest)
+- [Module `access` : comptes, rôles et flux métier](#module-access--comptes-rôles-et-flux-métier)
+- [Configuration (variables d'environnement)](#configuration-variables-denvironnement)
+- [Tests](#tests)
+- [Contrats](#contrats)
+- [Site web (front)](#site-web-front)
+- [Documentation](#documentation)
+- [Limites connues](#limites-connues)
 
 ## Architecture
 
 ![BloodLink Architecture](docs/architecture.svg)
 
-Consulter la [fiche d'architecture](docs/architecture.md).
+Consulter la [fiche d'architecture](docs/architecture.md) et le [budget de timeouts](docs/timeout-budget.md).
 
 | Service | Technologie | Port |
 |---|---|---:|
@@ -20,9 +33,11 @@ Consulter la [fiche d'architecture](docs/architecture.md).
 | Stock Service | gRPC / Spring Boot | 9090 |
 | Hospital Service | SOAP / Spring WS | 8083 |
 
+Le gateway route `/api/v1/**` et la documentation Swagger vers le Donor Service. Le Stock Service et le Hospital Service sont appelés par le Donor Service sur le réseau Docker interne (gRPC et SOAP) ; ils ne passent pas par le gateway.
+
 ### Bases de données
 
-Chaque service possède sa propre base de données :
+Chaque service possède sa propre base PostgreSQL 16 :
 
 - `donor_db` : Donor Service
 - `stock_db` : Stock Service
@@ -32,43 +47,60 @@ Chaque service possède sa propre base de données :
 
 ### Prérequis
 
-Docker et Docker Compose.
+Docker et Docker Compose uniquement (rien d'autre n'est nécessaire pour exécuter le projet).
 
 ### Démarrage
 
 ```bash
-cp .env.example .env
+cp .env.example .env        # première fois seulement ; mettre ses propres mots de passe
 docker compose up --build -d
-docker compose ps
+docker compose ps           # attendre que tous les services soient "healthy"
 ```
 
-Attendre que les services soient prêts.
+Le premier build télécharge les dépendances et peut durer quelques minutes.
+
+### Exposer le Donor Service et configurer l'accès
+
+Par défaut, `docker compose` n'expose que le gateway (8080), le gRPC du stock (9090) et le SOAP de l'hôpital (8083). Pour exposer le Donor Service (8081) et définir le secret des jetons, l'administrateur et les origines CORS, copier l'exemple :
+
+```bash
+cp docker-compose.override.example.yml docker-compose.override.yml
+```
+
+Puis remplacer les valeurs entre `< >`. Ce fichier reste sur votre machine : ne jamais le versionner. Voir [Configuration](#configuration-variables-denvironnement).
 
 ### Arrêt
 
 ```bash
-docker compose down
+docker compose down         # arrête en gardant les données (volumes nommés)
+docker compose down -v      # arrête et efface aussi les données
 ```
 
-Pour arrêter et supprimer également les données :
+### Tester le Stock Service (gRPC)
+
+Avec `grpcurl` :
 
 ```bash
-docker compose down -v
+grpcurl -plaintext localhost:9090 list
+grpcurl -plaintext -d '{"blood_type":"O-"}' localhost:9090 bloodlink.stock.v1.StockService/GetStock
 ```
+
+Des scripts de démonstration sont dans `scripts/` (`grpc-demo.sh`, `grpc-demo.ps1`), ainsi que des tests « machine propre » (`clean-machine-test.sh`, `clean-machine-test.ps1`).
 
 ## URLs utiles
 
 | Service | URL |
 |---|---|
 | API Gateway | http://localhost:8080 |
-| Donor Service | http://localhost:8081 |
+| Swagger UI (via le gateway) | http://localhost:8080/swagger-ui.html |
+| Donor Service (avec l'override) | http://localhost:8081 |
 | Stock Service gRPC | localhost:9090 |
 | Hospital Service SOAP | http://localhost:8083/ws |
 | WSDL Hospital | http://localhost:8083/ws/hospital.wsdl |
 
 ## Donor Service (REST)
 
-Les principales opérations REST :
+Toutes les routes sont sous `/api/v1`. Opérations de base :
 
 | Méthode | URI |
 |---|---|
@@ -79,33 +111,142 @@ Les principales opérations REST :
 | DELETE | `/api/v1/donors/{id}` |
 | POST | `/api/v1/donors/{id}/appointments` |
 | GET | `/api/v1/donors/{id}/appointments` |
+| PUT | `/api/v1/donors/{id}/appointments/{appointmentId}` |
+| POST | `/api/v1/donors/{id}/appointments/{appointmentId}/cancel` |
 
 ### Règles métier
 
 - R1 : groupe sanguin valide.
 - R2 : adresse e-mail unique par donneur.
 - R3 : au moins 56 jours entre deux dons.
+- Un créneau déjà pris ne peut pas être réservé deux fois (erreur 409).
+
+## Module `access` : comptes, rôles et flux métier
+
+Le module `access` (`donor-service/src/main/java/tn/bloodlink/donor/access/`) ajoute l'authentification, les rôles et les flux entre donneurs, hôpitaux et banques. Une authentification par jeton est appliquée par `AccessFilter`, qui contrôle aussi le rôle exigé par chaque route.
+
+### Rôles
+
+| Rôle | Description |
+|---|---|
+| Donneur | Crée son profil (ville + mot de passe), réserve des rendez-vous, voit les demandes ouvertes et les banques. |
+| Hôpital | Établissement validé par l'administrateur. Envoie des demandes de sang à une banque. |
+| Banque | Établissement validé par l'administrateur. Gère son stock, accepte, refuse et livre les demandes. |
+| Médecin / gestionnaire | Personnel rattaché à un hôpital ou une banque ; mêmes droits de lecture et de traitement que son établissement, sans pouvoir modifier ses informations. |
+| Administrateur | Un seul compte, défini par variables d'environnement. Valide les établissements et le personnel, consulte les statistiques. |
+
+### Connexion et profil
+
+- `POST /access/login` : e-mail et mot de passe (le rôle est précisé ; le code d'un établissement reste accepté) ; rend un jeton.
+- `POST /access/donor-profiles` : un donneur crée son profil avec une ville et un mot de passe de 8 caractères au moins.
+- `GET/PUT /access/me` : profil (nom, e-mail, téléphone, ville).
+- `POST /access/password/forgot` et `/access/password/change` : mot de passe oublié et changement.
+- `POST /access/admin/login` : connexion de l'administrateur.
+
+### Comptes d'établissement et vérification
+
+1. **Demande de compte** (publique, `POST /access/requests`) : un hôpital ou une banque remplit un formulaire (nom, ville, responsable, e-mail professionnel, numéro d'agrément, mot de passe de 8 à 72 caractères). La demande est « en attente » et ne donne accès à aucune donnée.
+2. **Validation** par l'administrateur (`/admin/requests/{id}/approve` ou `/reject`). Le compte est créé avec un code (`H-2001`, `B-2001`, ...) ; le responsable se connecte avec son e-mail et le mot de passe qu'il a choisi. (Une ancienne demande sans mot de passe reçoit encore un mot de passe provisoire.)
+3. **Code de travail** : chaque établissement reçoit un code de la forme `W-XXXXXXXX`, visible par son responsable dans « Mon équipe ».
+
+### Équipe de l'établissement
+
+- Un médecin ou gestionnaire crée lui-même son compte (`POST /access/staff-signup`) en choisissant un établissement validé (`GET /access/institutions?kind=HOSPITAL|BANK`, qui ne renvoie que code, nom et ville).
+- Le compte reste **en attente** tant que l'établissement (onglet « Mon équipe », `/staff`) ou l'administrateur ne l'a pas validé (`/admin/staff/{code}/approve`). Le responsable peut aussi retirer un accès.
+- Jusqu'à 50 comptes par établissement. L'e-mail doit être unique parmi les établissements, le personnel et les demandes en attente.
+- Pour activer les comptes sans validation : `BLOODLINK_ACCESS_STAFF_AUTO_APPROVE=true` (déconseillé : n'importe qui verrait les donneurs de la ville de l'établissement).
+
+### Annuaire par région
+
+La région correspond à la ville.
+
+- `GET /directory/donors` : un hôpital ou une banque (et leur personnel) ne voit que les donneurs de sa ville.
+- `GET /directory/banks` : un donneur voit toutes les banques ; un hôpital ou une banque voit celles de sa région.
+- `GET /directory/hospitals` : réservé aux banques et aux hôpitaux de la région (403 pour un donneur).
+- `GET /open-requests` : demandes ouvertes que le groupe sanguin du donneur peut couvrir, avec la ville de l'hôpital.
+- `GET /slots?bank=...` : créneaux déjà pris, sans identité.
+
+### Stock des banques
+
+Le stock affiché sur le site est géré dans le Donor Service (une ligne par groupe sanguin, seuil d'alerte par défaut : 10 unités).
+
+- `GET /bank-stock` : la banque lit son propre stock.
+- `POST /bank-stock/{bloodType}` `{delta}` : ajustement (positif = entrée, négatif = sortie ; 409 si le stock passerait sous 0).
+- `GET /directory/banks/{code}/stock` : un hôpital lit le stock d'une banque avant de lui écrire.
+- `GET /donor-banks` : un donneur voit les banques avec le niveau de chaque groupe ; un groupe est « urgent » sous le seuil de la banque.
+
+### Demandes hôpital -> banque
+
+Un hôpital envoie une demande à **une** banque choisie, avec le stock actuel affiché avant l'envoi. Statuts : `SENT` -> `ACCEPTED` ou `REFUSED` -> `DELIVERED`.
+
+- `POST /bank-requests` `{bankCode, bloodType, units}` (1 à 50 unités). La demande publie aussi un appel aux donneurs (`blood_requests`, statut `PENDING`).
+- `GET /bank-requests` : un hôpital voit ses demandes envoyées, une banque les demandes reçues.
+- `POST /bank-requests/{id}/accept` : vérifie le stock (409 `{message, available}` si insuffisant), sinon réserve les unités.
+- `POST /bank-requests/{id}/refuse` et `/deliver` : la livraison clôt l'appel aux donneurs (`SATISFIED`).
+
+### Administration et statistiques
+
+- `GET /admin/requests`, `GET /admin/staff` : demandes d'établissement et personnel à valider.
+- `GET /admin/stats` : totaux uniquement (jamais de nom ni d'e-mail) : régions, hôpitaux, banques, personnes par groupe sanguin et par ville, nouveaux donneurs sur 6 mois, demandes de sang par statut et par groupe. Les dons réalisés ne sont pas calculables (un rendez-vous est seulement réservé ou annulé).
+- Cinq mots de passe administrateur faux bloquent la connexion une minute. Sans `BLOODLINK_ACCESS_ADMIN_PASSWORD`, l'espace administrateur est désactivé. Sur le site : lien « Administration » en bas de page (`#/admin`).
+
+### Import CSV des lieux
+
+`BLOODLINK_ACCESS_PLACES_FILE` pointe vers un CSV (modèle : `places-template.csv`) contenant les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (il contient des mots de passe initiaux).
+
+Voir aussi [README-access-module.md](README-access-module.md) pour l'historique détaillé des ajouts (v3 à v7).
+
+## Configuration (variables d'environnement)
+
+### Bases de données (`.env`)
+
+Voir `.env.example` : `DONOR_DB_*`, `STOCK_DB_*`, `HOSPITAL_DB_*` (nom, utilisateur, mot de passe). Le fichier `.env` ne doit jamais être versionné.
+
+### Donor Service (module `access`, à placer dans `docker-compose.override.yml`)
+
+| Variable | Rôle |
+|---|---|
+| `BLOODLINK_ACCESS_SECRET` | Secret des jetons (long et aléatoire, 32 caractères au moins). Sans lui, un secret aléatoire est créé à chaque démarrage et les connexions sont perdues au redémarrage. |
+| `BLOODLINK_ACCESS_ALLOWED_ORIGINS` | Adresse(s) du site autorisées par CORS, sans `/` final, séparées par des virgules. Vide = aucun site externe. |
+| `BLOODLINK_ACCESS_ADMIN_EMAIL` | E-mail de l'administrateur. S'il est absent, seul le mot de passe est vérifié. |
+| `BLOODLINK_ACCESS_ADMIN_PASSWORD` | Mot de passe de l'administrateur (8 caractères au moins). Sans lui, l'espace administrateur est désactivé. |
+| `BLOODLINK_ACCESS_PLACES_FILE` | Chemin du CSV des hôpitaux et banques à charger au démarrage. |
+| `BLOODLINK_ACCESS_STAFF_AUTO_APPROVE` | `true` pour activer les comptes du personnel sans validation (défaut : `false`). |
+| `BLOODLINK_ACCESS_TTL_SECONDS` | Durée de vie des jetons en secondes (défaut : 28800, soit 8 h). |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | E-mail réel (optionnel). Sans `SPRING_MAIL_HOST`, rien n'est envoyé (journal seulement). |
 
 ## Tests
 
-Les tests unitaires et d'intégration peuvent être lancés dans chaque service avec :
+Les tests unitaires et d'intégration se lancent dans chaque service :
 
 ```bash
 cd donor-service
 mvn test
 ```
 
-Répéter pour `stock-service`, `hospital-service` et `api-gateway`.
+Répéter pour `stock-service`, `hospital-service` et `api-gateway`. Les tests du Stock Service utilisent une base H2 en mémoire : ni PostgreSQL ni Docker ne sont nécessaires.
 
-Les scénarios de test manuels REST, gRPC et SOAP sont disponibles dans :
+Tests d'intégration du module `access` (dans `donor-service`) :
 
-`postman/scenarios.sh`
+| Test | Couvre |
+|---|---|
+| `AccessFlowIT` | Inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), mots de passe, CORS |
+| `AccountVerificationIT` | Demande de compte, refus, validation, connexion de l'établissement, droits du personnel |
+| `StaffSignupIT` | Création de compte du personnel et validation |
+| `WorkCodeRegionIT` | Codes de travail et règles de région |
+| `BankRequestIT` | Demandes hôpital -> banque : parcours complet, refus, stock insuffisant, rôles |
+| `DonorBanksIT` | Vue des banques et du stock côté donneur |
+| `StatsIT` | Statistiques d'administration |
 
-Pour les exécuter :
+Les scénarios de test manuels REST, gRPC et SOAP sont dans `postman/scenarios.sh` :
 
 ```bash
 bash postman/scenarios.sh
 ```
+
+### Données de test (SQL)
+
+Des scripts SQL de données de test (`seed.sql`) et de nettoyage (`wipe.sql`) sont dans `scripts/test-data/`. Mode d'emploi : [scripts/test-data/README-test.md](scripts/test-data/README-test.md).
 
 ## Contrats
 
@@ -119,24 +260,6 @@ Le site est dans `front/` (code source React/Vite) et son build prêt à publier
 
 Voir aussi `front/README.md`.
 
-### Publier avec GitHub Pages
-
-1. Le dépôt doit être public (un site Pages gratuit l'exige).
-2. GitHub > Settings > Pages > Deploy from a branch > branche `main`, dossier `/docs`.
-3. Le site est servi à `https://melekzaalouni.github.io/BloodLink/`.
-
-Le dossier `docs/` contient aussi les documents du projet (architecture, rapport) à côté du site construit. `docs/.nojekyll` évite le traitement Jekyll.
-
-### Relier le site au backend
-
-Le site a besoin de l'adresse PUBLIQUE (https) du backend. Modifier `front/public/config.js` ET `docs/config.js` (et `front/docs/config.js`) :
-
-```js
-window.BLOODLINK_API = "https://adresse-du-serveur";
-```
-
-Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site Pages ne peut pas joindre un serveur sur un ordinateur local (localhost) pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
-
 ### Développer le site
 
 ```bash
@@ -145,42 +268,43 @@ npm install
 npm run dev
 ```
 
-`npm run build` puis copier `dist/` dans `docs/` pour mettre à jour le site publié.
+Pour mettre à jour le site publié : `npm run build`, puis copier `dist/` dans `docs/` (et `front/docs/`).
 
-## Ajouts du backend (module `access`)
+### Relier le site au backend
 
-Ces ajouts sont maintenant sur `main` (dossier `donor-service/src/main/java/tn/bloodlink/donor/access/`, test `AccessFlowIT`, `places-template.csv`, `README-access-module.md`). Ils ont été compilés avec Java 17 et Maven directement sur le contenu de `main` : 22 tests passent (les 21 existants plus `AccessFlowIT`). Le détail est dans `README-access-module.md`.
+Le site a besoin de l'adresse **publique** (https) du backend. Modifier `front/public/config.js`, `docs/config.js` et `front/docs/config.js` :
 
-- **Connexion et mots de passe** : `POST /api/v1/access/login` (rôle, code, e-mail, mot de passe) rend un jeton. Un donneur crée son profil avec une ville et un mot de passe de 8 caractères au moins (`POST /access/donor-profiles`). Changement de mot de passe (`/access/password/change`) et mot de passe oublié (`/access/password/forgot`).
-- **Profil** : `GET/PUT /access/me` (nom, e-mail, téléphone, ville).
-- **Annuaire par région** (région = ville) : un hôpital ou une banque ne voit que les donneurs de sa ville (`/directory/donors`). Les banques de Tunisie sont visibles par tous les rôles (`/directory/banks`). La liste des hôpitaux est réservée aux banques (`/directory/hospitals`, 403 pour un hôpital).
-- **Demandes ouvertes** : `GET /open-requests` donne au donneur les demandes que son groupe sanguin peut couvrir, avec la ville de l'hôpital.
-- **Créneaux** : `GET /slots?bank=...` donne les créneaux déjà pris, sans identité.
-- **Refus du double rendez-vous** : réserver un créneau déjà pris renvoie une erreur 409 (modification de `AppointmentService.java`).
-- **E-mail optionnel** : `SmtpMailPort`, actif seulement si `SPRING_MAIL_HOST` est défini (dépendance `spring-boot-starter-mail` dans `donor-service/pom.xml`). Sans lui, rien n'est envoyé (journal seulement).
-- **Import CSV des lieux** : `BLOODLINK_ACCESS_PLACES_FILE` pointe vers un CSV (modèle `places-template.csv`) avec les vrais hôpitaux et banques, chargé au démarrage. Ne pas versionner le fichier rempli (mots de passe initiaux).
-- **CORS** : `BLOODLINK_ACCESS_ALLOWED_ORIGINS` (adresse du site, sans `/` final). Vide = aucun site externe autorisé.
-- **Jetons** : `BLOODLINK_ACCESS_SECRET` (secret long et aléatoire). Sans lui, un secret aléatoire est créé à chaque démarrage.
-- **Tests** : `AccessFlowIT` (lancer avec `mvn test` dans `donor-service`) couvre inscription, connexion, `/me`, import CSV, règles de région, créneaux, double rendez-vous (409), changement et oubli de mot de passe, CORS.
+```js
+window.BLOODLINK_API = "https://adresse-du-serveur";
+```
 
-### Vérification des comptes d'établissement
+Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site GitHub Pages ne peut pas joindre un serveur sur `localhost` pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
 
-- **Demande de compte** (publique) : un hôpital ou une banque de sang remplit un formulaire (nom de l'établissement, ville, nom du responsable, e-mail professionnel, numéro d'agrément ou d'inscription). La demande est « en attente » : elle ne donne accès à aucune donnée (`POST /api/v1/access/requests`).
-- **Administrateur** : un seul administrateur, protégé par la variable `BLOODLINK_ACCESS_ADMIN_PASSWORD` (8 caractères au moins). Sans elle, l'espace administrateur est désactivé. Cinq mots de passe faux bloquent la connexion une minute. Sur le site : lien « Administration » en bas de page (`#/admin`). L'administrateur valide ou refuse chaque demande. À la validation, le compte de l'établissement est créé (code `H-2001`, `B-2001`, ...) avec un mot de passe provisoire, affiché une seule fois à l'administrateur (et envoyé par e-mail si un serveur d'e-mail est configuré).
-- **Équipe de l'établissement** : le compte de l'établissement invite ses docteurs et collaborateurs (onglet « Mon équipe », `/api/v1/staff`). Une personne n'existe que si un établissement validé l'a invitée. Elle se connecte avec le même rôle, son propre code (ex. `H-2001-S1`), son e-mail et son mot de passe provisoire. Elle voit les mêmes données que son établissement (donneurs de sa ville), ne peut inviter personne et ne peut pas modifier les informations de l'établissement. L'établissement peut retirer un accès.
-- **Comptes fixes et CSV** : les comptes créés par import CSV continuent de fonctionner comme avant.
-- **Test** : `AccountVerificationIT` couvre la demande, les refus, la validation, la connexion de l'établissement, l'invitation, les droits du collaborateur et le retrait d'accès.
-- **Limites** : le numéro d'agrément est vérifié par l'administrateur, pas par le programme. Pas de captcha sur le formulaire public (200 demandes en attente au maximum). Le mot de passe provisoire n'est pas imposé au changement.
+### Publier avec GitHub Pages
 
-### Limites connues
+1. Le dépôt doit être public (un site Pages gratuit l'exige).
+2. GitHub > Settings > Pages > Deploy from a branch > branche `main`, dossier `/docs`.
+3. Le site est servi à `https://melekzaalouni.github.io/BloodLink/`.
 
-- Le stock passe par gRPC et n'a pas de route REST : en mode serveur, le site n'affiche pas le stock des banques.
+Le dossier `docs/` contient aussi les documents du projet à côté du site construit. `docs/.nojekyll` évite le traitement Jekyll.
+
+## Documentation
+
+| Document | Contenu |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Fiche d'architecture (schéma : `architecture.svg` / `architecture.mmd`) |
+| [docs/timeout-budget.md](docs/timeout-budget.md) | Timeouts gRPC, SOAP et gateway |
+| [docs/rapport-membre2.md](docs/rapport-membre2.md) | Rapport de contribution |
+| [docs/dockerfile-template/](docs/dockerfile-template/) | Modèle de Dockerfile multi-étapes |
+| [README-access-module.md](README-access-module.md) | Détail du module `access` |
+| [scripts/test-data/README-test.md](scripts/test-data/README-test.md) | Comptes et données de test |
+
+## Limites connues
+
+- Le site utilise le stock REST du Donor Service ; le gRPC du Stock Service n'est pas utilisé par le site.
 - Aucune donnée d'exemple n'est chargée : les hôpitaux et banques viennent du CSV, les donneurs, rendez-vous et demandes de l'usage réel.
-- Le site branché sur le backend réel en marche, les écrans hôpital et banque en mode serveur, le profil et les mots de passe en mode serveur n'ont pas encore été testés de bout en bout.
-
-## Données de test (SQL)
-
-Des scripts SQL de données de test (`seed.sql`) et de nettoyage (`wipe.sql`) sont dans `scripts/test-data/`. Mode d'emploi : [scripts/test-data/README-test.md](scripts/test-data/README-test.md).
+- Le numéro d'agrément d'un établissement est vérifié par l'administrateur, pas par le programme. Pas de captcha sur le formulaire public (200 demandes en attente au maximum).
+- Les statistiques sont calculées en mémoire : adaptées à un petit volume.
 
 ## Équipe
 
