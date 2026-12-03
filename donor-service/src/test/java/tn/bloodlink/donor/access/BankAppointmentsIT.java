@@ -65,48 +65,53 @@ class BankAppointmentsIT {
     }
 
     @Test
-    void validate_present_absent_and_rules() throws Exception {
+    void validate_reject_only_on_the_day_of_the_reservation() throws Exception {
         String tb = login("b1@ba.tn"), tb2 = login("b2@ba.tn");
-        long d1 = donor("Amine Ben Salah", "A+"), d2 = donor("Sarra Trabelsi", "O+"), d3 = donor("Yassine Jlassi", "B+");
-        LocalDateTime past = LocalDateTime.now().minusDays(2).withHour(9).withMinute(0).withSecond(0).withNano(0);
-        long a1 = appts.save(new Appointment(d1, "Banque BA Sousse", past)).getId();
-        long a2 = appts.save(new Appointment(d2, "Banque BA Sousse", past.plusMinutes(30))).getId();
-        long a3 = appts.save(new Appointment(d3, "Banque BA Sousse", LocalDateTime.now().plusDays(3))).getId();
+        long d1 = donor("Amine Ben Salah", "A+"), d2 = donor("Sarra Trabelsi", "O+"), d3 = donor("Yassine Jlassi", "B+"), d4 = donor("Hela Mejri", "AB+");
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Tunis"));
+        long a1 = appts.save(new Appointment(d1, "Banque BA Sousse", today.atTime(9, 0))).getId();
+        long a2 = appts.save(new Appointment(d2, "Banque BA Sousse", today.atTime(10, 0))).getId();
+        long a3 = appts.save(new Appointment(d3, "Banque BA Sousse", today.plusDays(3).atTime(9, 0))).getId();
+        long a4 = appts.save(new Appointment(d4, "Banque BA Sousse", today.minusDays(1).atTime(9, 0))).getId();
 
-        // access: no token 401, donor/hospital 403
+        // access: no token 401, hospital 403
         mvc.perform(get("/api/v1/bank-appointments")).andExpect(status().isUnauthorized());
         String th = om.readTree(call(post("/api/v1/access/login"), null,
                 "{\"role\":\"HOSPITAL\",\"email\":\"h@ba.tn\",\"password\":\"Passe12345\"}", 200)).get("token").asText();
         mvc.perform(get("/api/v1/bank-appointments").header("Authorization", "Bearer " + th)).andExpect(status().isForbidden());
 
-        // list: own bank only, states
+        // list: own bank only; only today's appointments can be clicked
         String list = call(get("/api/v1/bank-appointments"), tb, null, 200);
-        assertEquals(3, om.readTree(list).size());
+        var rows = om.readTree(list);
+        assertEquals(4, rows.size());
         assertEquals(0, om.readTree(call(get("/api/v1/bank-appointments"), tb2, null, 200)).size());
-        assertTrue(list.contains("TO_VALIDATE") && list.contains("UPCOMING"));
+        for (var r : rows) {
+            long id = r.get("id").asLong();
+            assertEquals(id == a1 || id == a2, r.get("canValidate").asBoolean());
+            assertEquals(id == a3 ? "UPCOMING" : id == a4 ? "MISSED" : "TO_VALIDATE", r.get("state").asText());
+        }
 
-        // not yet: future appointment 422 ; other bank 404 ; wrong name 422
-        call(post("/api/v1/bank-appointments/" + a3 + "/validate"), tb, "{\"donorName\":\"Yassine Jlassi\",\"present\":true}", 422);
-        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb2, "{\"donorName\":\"Amine Ben Salah\",\"present\":true}", 404);
-        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"donorName\":\"Autre Nom\",\"present\":true}", 422);
+        // not today: before (422), after (422); other bank 404
+        call(post("/api/v1/bank-appointments/" + a3 + "/validate"), tb, "{\"present\":true}", 422);
+        call(post("/api/v1/bank-appointments/" + a4 + "/validate"), tb, "{\"present\":true}", 422);
+        call(post("/api/v1/bank-appointments/" + a4 + "/validate"), tb, "{\"present\":false}", 422);
+        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb2, "{\"present\":true}", 404);
+        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{}", 400);
 
-        // present (name typed in other case): +1 A+, lastDonation set, 2nd validation 409
+        // Valider: +1 A+, lastDonation set, second click 409, the 56-day rule now blocks a new appointment
         int before = units(tb, "A+");
-        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"donorName\":\"  amine ben SALAH \",\"present\":true}", 200);
+        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"present\":true}", 200);
         assertEquals(before + 1, units(tb, "A+"));
-        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"donorName\":\"Amine Ben Salah\",\"present\":true}", 409);
+        call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"present\":true}", 409);
         assertEquals(before + 1, units(tb, "A+"));
+        String later = today.plusDays(5).atTime(10, 0).toString();
+        call(post("/api/v1/donors/" + d1 + "/appointments"), null, "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 422);
 
-        // the 56-day rule now blocks a new appointment for this donor
-        call(post("/api/v1/donors/" + d1 + "/appointments"), null,
-                "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + LocalDateTime.now().plusDays(5).withNano(0).withSecond(0).withMinute(0).withHour(10) + "\"}", 422);
-
-        // absent: stock unchanged, donor can rebook
+        // Rejeter: stock unchanged, the donor can book again
         int o = units(tb, "O+");
-        call(post("/api/v1/bank-appointments/" + a2 + "/validate"), tb, "{\"donorName\":\"Sarra Trabelsi\",\"present\":false}", 200);
+        call(post("/api/v1/bank-appointments/" + a2 + "/validate"), tb, "{\"present\":false}", 200);
         assertEquals(o, units(tb, "O+"));
-        call(post("/api/v1/donors/" + d2 + "/appointments"), null,
-                "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + LocalDateTime.now().plusDays(5).withNano(0).withSecond(0).withMinute(0).withHour(10) + "\"}", 201);
+        call(post("/api/v1/donors/" + d2 + "/appointments"), null, "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 201);
 
         String after = call(get("/api/v1/bank-appointments"), tb, null, 200);
         assertTrue(after.contains("PRESENT") && after.contains("ABSENT"));
