@@ -162,7 +162,7 @@ async function liveSignup(body: any): Promise<Res> {
     if (r.status !== 201) return r;
     const p = await acc('POST', '/api/v1/access/donor-profiles', { donorId: r.body.id, city, password });
     if (p.status !== 201) return done('POST', '/api/v1/donors', t0, { status: p.status === 0 ? 0 : 400, fields: { password: 'x' } });
-    const a = await liveLogin('donor', p.body.code, donor.email, password);
+    const a = await liveLogin('donor', p.body.code, donor.email, password, donor.cin);
     return done('POST', '/api/v1/donors', t0, { status: 201, body: { ...r.body, code: p.body.code, city: (a && a !== 'pending' ? a.city : '') || city } });
 }
 export const call = (method: string, path: string, body?: any) => (cfg.mode === 'demo' ? demo(method, path, body) : method === 'POST' && path === '/api/v1/donors' ? liveSignup(body) : live(method, path, body));
@@ -206,17 +206,17 @@ async function acc(method: string, path: string, body?: any): Promise<{ status: 
         return { status: r.status, body: b };
     } catch { return { status: 0 }; }
 }
-const toAccount = (me: any): Account => ({ role: String(me.role).toLowerCase() as Role, code: me.code, name: me.name, email: me.email, city: me.city, donorId: me.donorId ?? undefined });
-async function liveLogin(role: Role, code: string, email: string, password: string): Promise<Account | 'pending' | null> {
-    const r = await acc('POST', '/api/v1/access/login', { role: role.toUpperCase(), code: code.trim(), email: email.trim(), password });
+const toAccount = (me: any): Account => ({ role: String(me.role).toLowerCase() as Role, code: me.code, name: me.name, email: me.email, city: me.city, donorId: me.donorId ?? undefined, cin: me.cin ?? undefined });
+async function liveLogin(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | null> {
+    const r = await acc('POST', '/api/v1/access/login', { role: role.toUpperCase(), code: code.trim(), email: email.trim(), password, cin: cin && cin.trim() ? cin.trim() : undefined });
     if (r.status === 403) return 'pending';
     if (r.status !== 200 || !r.body?.token) return null;
     try { sessionStorage.setItem(TOK, r.body.token); } catch { /* rien */ }
     const me = await acc('GET', '/api/v1/access/me');
     return me.status === 200 ? toAccount(me.body) : null;
 }
-export async function login(role: Role, code: string, email: string, password: string): Promise<Account | 'pending' | null> {
-    if (isLive) return liveLogin(role, code, email, password);
+export async function login(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | null> {
+    if (isLive) return liveLogin(role, code, email, password, cin);
     await wait(250);
     if (role === 'donor') { const d = db.donors.find(d => d.email.toLowerCase() === email.trim().toLowerCase()); return d && pwOf('donor', d.code!) === password ? { role, code: d.code!, name: d.fullName, email: d.email, city: d.city || 'Tunis', donorId: d.id } : null; }
     const a = await accountOf(role, code);
@@ -234,9 +234,9 @@ const livePlaces = async (kind: string, region?: string): Promise<Place[]> => { 
 export const listHospitals = async (region?: string): Promise<Place[]> => { if (isLive) return livePlaces('hospitals', region); await wait(120); return db.hospitals.filter(p => !region || p.city === region).map(p => ({ ...p })); };
 export const listBanks = async (region?: string): Promise<Place[]> => { if (isLive) return livePlaces('banks', region); await wait(120); return db.banks.filter(p => !region || p.city === region).map(p => ({ ...p })); };
 export const listDonors = async (): Promise<Donor[]> => { if (isLive) { const r = await acc('GET', '/api/v1/directory/donors'); return r.status === 200 && Array.isArray(r.body) ? r.body.map((d: any, i: number) => ({ id: i + 1, fullName: d.fullName, email: '', bloodType: d.bloodType, city: d.city, lastDonation: d.lastDonation || undefined })) : []; } await wait(150); return db.donors.map(d => ({ ...d })); };
-export type Profile = { name: string; email: string; phone: string; city: string };
+export type Profile = { name: string; email: string; phone: string; city: string; cin?: string };
 export async function getProfile(a: Account): Promise<Profile> {
-    if (isLive) { const r = await acc('GET', '/api/v1/access/me'); const m = r.body || {}; return { name: m.name || a.name, email: m.email || a.email, phone: m.phone || '', city: m.city || a.city }; }
+    if (isLive) { const r = await acc('GET', '/api/v1/access/me'); const m = r.body || {}; return { name: m.name || a.name, email: m.email || a.email, phone: m.phone || '', city: m.city || a.city, cin: m.cin || undefined }; }
     await wait(100);
     if (a.role === 'donor') { const d = db.donors.find(d => d.id === a.donorId)!; return { name: d.fullName, email: d.email, phone: d.phone || '', city: d.city || '' }; }
     return { name: a.name, email: a.email, phone: '', city: a.city };
@@ -244,10 +244,10 @@ export async function getProfile(a: Account): Promise<Profile> {
 /* Modifier son profil. Hôpital et banque : e-mail et ville seulement (le nom vient du registre). */
 export async function saveProfile(a: Account, v: Profile): Promise<{ ok: boolean; fields: Record<string, string>; acct?: Account }> {
     if (isLive) {
-        const r = await acc('PUT', '/api/v1/access/me', { name: v.name, email: v.email, phone: v.phone, city: v.city });
+        const r = await acc('PUT', '/api/v1/access/me', { name: v.name, email: v.email, phone: v.phone, city: v.city, cin: v.cin && v.cin.trim() ? v.cin.trim() : undefined });
         if (r.status === 200) return { ok: true, fields: {}, acct: toAccount(r.body) };
         const f: Record<string, string> = {}; const msg = String(r.body?.message || '').toLowerCase();
-        if (r.status === 403) f.email = 'staff'; else if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
+        if (msg.includes('cin')) f.cin = r.status === 409 ? 'used' : 'cin'; else if (r.status === 403) f.email = 'staff'; else if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
         return { ok: false, fields: f };
     }
     await wait(250); const f: Record<string, string> = {};
@@ -340,7 +340,7 @@ export type Institution = { code: string; name: string; city: string };
 export const requestAccount = (f: { kind: string; institutionName: string; city: string; contactName: string; email: string; proofNumber: string; password: string }) => acc('POST', '/api/v1/access/requests', f);
 export const listInstitutions = (kind: 'HOSPITAL' | 'BANK') => acc('GET', '/api/v1/access/institutions?kind=' + kind);
 export const myWorkCode = async (): Promise<string> => { if (!isLive) return ''; const r = await acc('GET', '/api/v1/access/me'); return r.status === 200 && r.body?.workCode ? String(r.body.workCode) : ''; };
-export const staffSignup = (f: { kind: string; placeCode: string; name: string; email: string; password: string; workCode: string }) => acc('POST', '/api/v1/access/staff-signup', f);
+export const staffSignup = (f: { kind: string; placeCode: string; name: string; email: string; password: string; workCode: string; cin?: string }) => acc('POST', '/api/v1/access/staff-signup', f);
 export async function adminLogin(email: string, password: string): Promise<number> {
     const r = await adm('POST', '/api/v1/access/admin/login', { email: email.trim(), password });
     if (r.status === 200 && r.body?.token) { try { sessionStorage.setItem(ATOK, r.body.token); } catch { /* rien */ } }
@@ -359,3 +359,32 @@ export const teamApprove = (code: string) => acc('POST', `/api/v1/staff/${encode
 export const teamList = () => acc('GET', '/api/v1/staff');
 export const teamInvite = (name: string, email: string) => acc('POST', '/api/v1/staff', { name, email });
 export const teamRevoke = (code: string) => acc('DELETE', '/api/v1/staff/' + encodeURIComponent(code));
+
+// Rendez-vous de la banque + validation (donor-service, /api/v1/bank-appointments). Mode demo : données fictives en mémoire.
+// Validation : le nom du donneur s'affiche, Valider / Rejeter uniquement le jour du rendez-vous ; un rendez-vous passé non validé devient « Manqué ».
+export type BankAppt = { id: number; scheduledAt: string; donorName: string; donorCin?: string; bloodType: string; state: string; canValidate: boolean };
+const demoAppts: BankAppt[] = (() => { const d = (n: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + n); x.setHours(h, 0, 0, 0); const p = (v: number) => String(v).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:00:00`; };
+    return [{ id: 1, scheduledAt: d(0, 9), donorName: 'Amine Ben Salah', donorCin: '08401234', bloodType: 'A+', state: 'TO_VALIDATE', canValidate: true }, { id: 2, scheduledAt: d(-1, 10), donorName: 'Sarra Trabelsi', donorCin: '10245678', bloodType: 'O+', state: 'MISSED', canValidate: false }, { id: 3, scheduledAt: d(2, 9), donorName: 'Yassine Jlassi', donorCin: '09123456', bloodType: 'B+', state: 'UPCOMING', canValidate: false }]; })();
+export async function listBankAppointments(): Promise<BankAppt[]> {
+    if (isLive) { const r = await acc('GET', '/api/v1/bank-appointments'); return r.status === 200 && Array.isArray(r.body) ? r.body : []; }
+    await wait(120); return demoAppts.map(a => ({ ...a }));
+}
+export async function validateBankAppointment(id: number, present: boolean): Promise<{ ok: boolean; status: number; note?: string }> {
+    if (isLive) { const r = await acc('POST', '/api/v1/bank-appointments/' + id + '/validate', { present }); return { ok: r.status === 200, status: r.status, note: r.body?.message }; }
+    await wait(150); const a = demoAppts.find(x => x.id === id);
+    if (!a) return { ok: false, status: 404 };
+    if (!a.canValidate) return { ok: false, status: 422 };
+    if (present) { const s = db.stock.find(s => s.bloodType === a.bloodType); if (s) s.units += 1; }
+    a.state = present ? 'PRESENT' : 'ABSENT'; a.canValidate = false; return { ok: true, status: 200 };
+}
+
+/* ---------- Annuaire administrateur : donneurs, hôpitaux, banques (lecture seule) ---------- */
+export type AdminDonorRow = { id: number; fullName: string; cin?: string; age?: number; bloodType: string; region?: string };
+export type AdminVisit = { appointmentId: number; bank: string; scheduledAt: string; status: string; outcome?: string };
+export type AdminDonorDetail = AdminDonorRow & { code?: string; email?: string; phone?: string; birthDate?: string; lastDonation?: string; createdAt?: string; donationsCount: number; donations: AdminVisit[]; appointments: AdminVisit[] };
+export type AdminPlaceRow = { code: string; name: string; city: string; staffCount: number };
+export type AdminPlaceDetail = { kind: string; code: string; name: string; city: string; contactEmail?: string; staff: { code: string; fullName: string; cin?: string; email: string; status: string }[]; stock: Stock[]; appointmentsTotal: number; donationsValidated: number; requestsTotal: number };
+export const adminDonors = (region?: string) => adm('GET', '/api/v1/admin/donors' + (region ? '?region=' + encodeURIComponent(region) : ''));
+export const adminDonorDetail = (id: number) => adm('GET', '/api/v1/admin/donors/' + id);
+export const adminPlaces = (kind: 'HOSPITAL' | 'BANK', region?: string) => adm('GET', '/api/v1/admin/places?kind=' + kind + (region ? '&region=' + encodeURIComponent(region) : ''));
+export const adminPlaceDetail = (kind: 'HOSPITAL' | 'BANK', code: string) => adm('GET', '/api/v1/admin/places/' + kind + '/' + encodeURIComponent(code));

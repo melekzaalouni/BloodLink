@@ -24,6 +24,10 @@ public class StaffMember {
     /** ACTIVE or PENDING. Null (rows created before this field existed) means ACTIVE. */
     @Column(length = 10)
     private String status;
+    /** National ID card number (8 digits), unique. Null for accounts created before this field existed. */
+    @Column(length = 8, unique = true)
+    private String cin;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -42,6 +46,8 @@ public class StaffMember {
     public String getStatus() { return status == null ? "ACTIVE" : status; }
     public boolean isActive() { return "ACTIVE".equals(getStatus()); }
     public void activate() { this.status = "ACTIVE"; }
+    public String getCin() { return cin; }
+    public void setCin(String cin) { this.cin = cin; }
     public String getRole() { return role; }
     public String getPlaceCode() { return placeCode; }
     public String getCode() { return code; }

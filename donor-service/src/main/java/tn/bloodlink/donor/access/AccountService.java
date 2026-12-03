@@ -42,6 +42,12 @@ public class AccountService {
         return ss.size() == 1 ? find(role, ss.get(0).getCode()) : Optional.empty();
     }
 
+    /** CIN of the person behind this account, or null (institution accounts, accounts created before the CIN existed). */
+    public String cinOf(String role, String code) {
+        if ("DONOR".equals(role)) return profiles.findByCodeIgnoreCase(code).flatMap(p -> donors.findById(p.getDonorId())).map(Donor::getCin).orElse(null);
+        return staff.findByRoleAndCodeIgnoreCase(role, code).map(StaffMember::getCin).orElse(null);
+    }
+
     public boolean isPendingStaff(String role, String code) {
         return staff.findByRoleAndCodeIgnoreCase(role, code).map(s -> !s.isActive()).orElse(false);
     }

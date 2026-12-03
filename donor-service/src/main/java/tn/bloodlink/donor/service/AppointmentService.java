@@ -40,28 +40,38 @@ public class AppointmentService {
     private final PlaceRepository places;
     private final BankStockRepository stocks;
     private final BankStockSeeder seeder;
+    private final tn.bloodlink.donor.access.NotificationService notices;
+    private final tn.bloodlink.donor.access.DonorRegionPolicy donorRegions;
 
     public AppointmentService(AppointmentRepository appointments, DonorService donorService, AppointmentLookupRepository slots,
-            PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder) {
+            PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder, tn.bloodlink.donor.access.NotificationService notices,
+            tn.bloodlink.donor.access.DonorRegionPolicy donorRegions) {
         this.appointments = appointments;
         this.donorService = donorService;
         this.slots = slots;
         this.places = places;
         this.stocks = stocks;
         this.seeder = seeder;
+        this.notices = notices;
+        this.donorRegions = donorRegions;
     }
 
     @Transactional
     public AppointmentResponse book(Long donorId, AppointmentRequest req) {
         Donor donor = donorService.find(donorId); // 404 si inconnu
         checkEligibility(donor.getLastDonation(), req.scheduledAt().toLocalDate());
+        checkRegion(donorId, req.bankName());
         checkStockCap(donor.getBloodType(), req.bankName());
         // Créneau déjà pris dans ce centre : refus côté serveur (409), pas seulement dans le site.
         if (!takenAt(req.bankName(), req.scheduledAt(), null).isEmpty()) {
             throw new ConflictException("This time slot is already booked at this blood bank");
         }
         Appointment a = new Appointment(donorId, req.bankName(), req.scheduledAt());
-        return AppointmentResponse.from(appointments.save(a));
+        Appointment saved = appointments.save(a);
+        // Confirmation e-mail to the donor and to the bank (fire-and-forget: never blocks the booking).
+        String bankEmail = places.findByKindAndNameIgnoreCase(Place.Kind.BANK, req.bankName()).map(Place::getContactEmail).orElse(null);
+        notices.appointmentBooked(donor.getEmail(), donor.getFullName(), donor.getCin(), bankEmail, req.bankName(), req.scheduledAt());
+        return AppointmentResponse.from(saved);
     }
 
     /** V7 : déplacer un rendez-vous (autre jour/heure, éventuellement autre banque). */
@@ -73,6 +83,7 @@ public class AppointmentService {
             throw new BusinessRuleException("A cancelled appointment cannot be changed");
         }
         checkEligibility(donor.getLastDonation(), req.scheduledAt().toLocalDate());
+        checkRegion(donorId, req.bankName());
         checkStockCap(donor.getBloodType(), req.bankName());
         if (!takenAt(req.bankName(), req.scheduledAt(), a.getId()).isEmpty()) {
             throw new ConflictException("This time slot is already booked at this blood bank");
@@ -116,6 +127,16 @@ public class AppointmentService {
      * elle n'a pas besoin de son don pour le moment : 422. Banque inconnue du registre :
      * pas de règle (le comportement d'avant ne change pas).
      */
+    /** The donor can only book in their own region and the 2 nearest ones (same rule as the bank lists). Donors without a known region keep the old behaviour. */
+    private void checkRegion(Long donorId, String bankName) {
+        java.util.Set<String> ok = donorRegions.allowedRegionsByDonorId(donorId);
+        if (ok.isEmpty()) return;
+        places.findByKindAndNameIgnoreCase(Place.Kind.BANK, bankName).ifPresent(bank -> {
+            if (bank.getCity() == null || !ok.contains(bank.getCity().toLowerCase()))
+                throw new BusinessRuleException("This blood bank is outside your regions");
+        });
+    }
+
     private void checkStockCap(String bloodType, String bankName) {
         if (bloodType == null || bloodType.isBlank()) return;
         places.findByKindAndNameIgnoreCase(Place.Kind.BANK, bankName).ifPresent(bank -> {
