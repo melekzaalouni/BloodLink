@@ -6,7 +6,7 @@ import { BankAppointments } from './BankAppointments';
 import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq, listDonorBanks, BankNeed, cancelAppointment, moveAppointment, STOCK_CAP } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, adminDonors, adminDonorDetail, adminPlaces, adminPlaceDetail, AdminDonorRow, AdminDonorDetail, AdminPlaceRow, AdminPlaceDetail, AdminVisit, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq, listDonorBanks, BankNeed, cancelAppointment, moveAppointment, STOCK_CAP } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -130,7 +130,7 @@ const ROLES: Role[] = ['donor', 'hospital', 'bank'];
 
 function Login({ want }: { want?: Role }) {
     const { t } = useT(); const { acct, signIn, signOut } = useAuth();
-    const [role, setRole] = useState<Role>(want || 'donor'); const [code, setCode] = useState(''); const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [forgot, setForgot] = useState(false); const [tmp, setTmp] = useState<string | null>(null); const [noAcc, setNoAcc] = useState(false);
+    const [role, setRole] = useState<Role>(want || 'donor'); const [code, setCode] = useState(''); const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [cin, setCin] = useState(''); const [forgot, setForgot] = useState(false); const [tmp, setTmp] = useState<string | null>(null); const [noAcc, setNoAcc] = useState(false);
     const [bad, setBad] = useState(false); const [pend, setPend] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
     if (acct) return <div style={{ maxWidth: 560 }}>
         <div className="bl-eyebrow">{t('lg_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: acct.name })}</h1>
@@ -141,7 +141,7 @@ function Login({ want }: { want?: Role }) {
     const submit = async () => {
         const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim() && !codeOptional) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
         setErrs(e); setBad(false); setPend(false); if (Object.keys(e).length) return;
-        setBusy(true); const a = await login(role, code, email, pwd); setBusy(false);
+        setBusy(true); const a = await login(role, code, email, pwd, cin); setBusy(false);
         if (a === 'pending') setPend(true); else if (a) signIn(a); else setBad(true);
     };
     const sendReset = async () => {
@@ -159,6 +159,7 @@ function Login({ want }: { want?: Role }) {
             {!reg ? <div className="bl-card">
                 {role !== 'donor' && <Field label={codeOptional ? t('lg_codeOpt') : t('lg_code')} err={errs.code}><input dir="ltr" value={code} onChange={x => setCode(x.target.value)} placeholder={role === 'hospital' ? 'H-2001' : 'B-3001'} autoComplete="off" /></Field>}
                 <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={email} onChange={x => setEmail(x.target.value)} /></Field>
+                {isLive && role === 'donor' && !forgot && <Field label={t('lg_cinOpt')} err={errs.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={cin} onChange={x => setCin(x.target.value.replace(/[^0-9]/g, ''))} placeholder="00000000" autoComplete="off" /></Field>}
                 {!forgot && <Field label={t('lg_pw')} err={errs.pwd}><input type="password" dir="ltr" value={pwd} onChange={x => setPwd(x.target.value)} autoComplete="current-password" /></Field>}
                 {!forgot ? <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('lg_btn')}</button>
                     : <button className="bl-btn" disabled={busy} onClick={sendReset}>{busy ? t('wait') : t('lg_sendNew')}</button>}
@@ -185,7 +186,7 @@ function Guard({ role, children }: { role: Role; children: React.ReactNode }) {
 }
 
 /* ---------- Donneur ---------- */
-const empty = { fullName: '', email: '', phone: '', bloodType: '', city: '', lastDonation: '', password: '', password2: '' };
+const empty = { fullName: '', email: '', phone: '', bloodType: '', city: '', lastDonation: '', password: '', password2: '', cin: '', birthDate: '' };
 function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
     const { t } = useT(); const fe = useFe();
     const [f, setF] = useState({ ...empty });
@@ -194,7 +195,7 @@ function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
     const submit = async () => {
         if (f.password !== f.password2) { setRes({ status: 400, fields: { password2: 'x' } } as any); return; }
         setBusy(true);
-        const r = await call('POST', '/api/v1/donors', { password: f.password, fullName: f.fullName, email: f.email, phone: f.phone || undefined, bloodType: f.bloodType, city: f.city, lastDonation: f.lastDonation || undefined });
+        const r = await call('POST', '/api/v1/donors', { password: f.password, fullName: f.fullName, email: f.email, phone: f.phone || undefined, bloodType: f.bloodType, city: f.city, lastDonation: f.lastDonation || undefined, cin: f.cin || undefined, birthDate: f.birthDate || undefined });
         setRes(r); setBusy(false);
         if (r.status === 201) { setF({ ...empty }); onCreated?.(r.body); }
     };
@@ -204,6 +205,10 @@ function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
         <div className="bl-row2">
             <Field label={t('f_email')} err={e.email}><input type="email" dir="ltr" value={f.email} onChange={x => set('email', x.target.value)} /></Field>
             <Field label={t('f_phone')} err={e.phone}><input dir="ltr" value={f.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>
+        </div>
+        <div className="bl-row2">
+            <Field label={t('f_cin')} err={e.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={f.cin} onChange={x => set('cin', x.target.value.replace(/[^0-9]/g, ''))} placeholder="00000000" /></Field>
+            <Field label={t('f_birth')} err={e.birthDate}><input type="date" value={f.birthDate} onChange={x => set('birthDate', x.target.value)} /></Field>
         </div>
         <Field label={t('f_blood')} err={e.bloodType}><Chips value={f.bloodType} onChange={v => set('bloodType', v)} /></Field>
         <Field label={t('f_city')} err={e.city}><select value={f.city} onChange={x => set('city', x.target.value)}><option value="">{t('f_cityPick')}</option>{CITIES.map(c => <option key={c.n} value={c.n}>{t('c_' + c.n)}</option>)}</select></Field>
@@ -440,11 +445,12 @@ function Profile({ acct }: { acct: Account }) {
     const { t } = useT(); const { signIn } = useAuth(); const fd = useFmt();
     const [v, setV] = useState<Prof | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
     const [cur, setCur] = useState(''); const [nw, setNw] = useState(''); const [pm, setPm] = useState<['ok' | 'bad', string] | null>(null);
-    useEffect(() => { getProfile(acct).then(setV); }, []);
+    const [hadCin, setHadCin] = useState(false);
+    useEffect(() => { getProfile(acct).then(p => { setV(p); setHadCin(!!p.cin); }); }, []);
     if (!v) return <p className="bl-muted">{t('loading')}</p>;
     const don = acct.role === 'donor'; const set = (k: string, x: string) => { setV({ ...v, [k]: x }); setMsg(''); };
     const msgOf = (k: string) => k === 'used' ? t('pf_used') : t('pf_bad_' + k);
-    const save = async () => { setBusy(true); const r = await saveProfile(acct, v); setBusy(false); setErrs(Object.fromEntries(Object.entries(r.fields).map(([k, x]) => [k, msgOf(x)]))); if (r.ok && r.acct) { signIn(r.acct); setMsg(t('pf_saved')); } };
+    const save = async () => { setBusy(true); const r = await saveProfile(acct, hadCin ? { ...v, cin: undefined } : v); setBusy(false); setErrs(Object.fromEntries(Object.entries(r.fields).map(([k, x]) => [k, k === 'cin' ? (x === 'used' ? t('pf_usedCin') : t('pf_bad_cin')) : msgOf(x)]))); if (r.ok && r.acct) { signIn(r.acct); setMsg(t('pf_saved')); if (v.cin) setHadCin(true); } };
     const chg = async () => { setBusy(true); const r = await changePassword(acct, cur, nw); setBusy(false); if (r === 'ok') { setPm(['ok', t('pw_ok')]); setCur(''); setNw(''); } else setPm(['bad', r === 'wrong' ? t('pw_wrong') : t('pw_short')]); };
     return <div className="bl-cols">
         <div className="bl-card">
@@ -453,6 +459,9 @@ function Profile({ acct }: { acct: Account }) {
             {don ? <Field label={t('f_name')} err={errs.name}><input value={v.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field> : <p style={{ marginBottom: 12 }}><b>{v.name}</b></p>}
             <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={v.email} onChange={x => set('email', x.target.value)} /></Field>
             {don && <Field label={t('f_phone')} err={errs.phone}><input dir="ltr" value={v.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>}
+            {don && (hadCin
+                ? <p style={{ marginBottom: 12 }}>{t('f_cin')} : <b dir="ltr">{v.cin}</b></p>
+                : <Field label={t('f_cinOpt')} err={errs.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={v.cin || ''} onChange={x => set('cin', x.target.value.replace(/[^0-9]/g, ''))} placeholder="00000000" /><small className="bl-muted">{t('pf_cinHint')}</small></Field>)}
             <Field label={t('f_city')} err={errs.city}><select value={v.city} onChange={x => set('city', x.target.value)}><option value="">{t('f_cityPick')}</option>{CITIES.map(c => <option key={c.n} value={c.n}>{t('c_' + c.n)}</option>)}</select></Field>
             <button className="bl-btn" disabled={busy} onClick={save}>{t('pf_save')}</button>
             <div style={{ marginTop: 14 }}>{msg && <Notice tone="ok" title={msg} />}</div>
@@ -603,7 +612,7 @@ const normName = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '
 function StaffSignupPage({ embed }: { embed?: Role }) {
     const { t, lang } = useT();
     const q = typeof window !== 'undefined' ? new URLSearchParams((window.location.hash.split('?')[1] || window.location.search.replace(/^\?/, ''))).get('type') : null;
-    const empty = { kind: embed ? (embed === 'bank' ? 'bank' : 'hospital') : q === 'bank' ? 'bank' : 'hospital', region: '', placeCode: '', name: '', email: '', password: '', password2: '', workCode: '' };
+    const empty = { kind: embed ? (embed === 'bank' ? 'bank' : 'hospital') : q === 'bank' ? 'bank' : 'hospital', region: '', placeCode: '', name: '', email: '', password: '', password2: '', workCode: '', cin: '' };
     const [f, setF] = useState(empty); const [list, setList] = useState<Institution[] | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false);
     const [out, setOut] = useState<'' | 'wait' | 'active' | 'dup' | 'bad' | 'srv' | 'down' | 'lock'>('');
     useEffect(() => { setList(null); listInstitutions(f.kind.toUpperCase() as 'HOSPITAL' | 'BANK').then(r => setList(r.status === 200 ? r.body : [])); }, [f.kind]);
@@ -616,10 +625,10 @@ function StaffSignupPage({ embed }: { embed?: Role }) {
     const send = async () => {
         const e: Record<string, string> = {};
         if (!f.region) e.region = t('su_e_region'); else if (!f.placeCode) e.placeCode = t('su_e_place'); else if (notReg) e.placeCode = t('su_notRegText');
-        if (f.workCode.trim().length !== 8) e.workCode = t('su_e_wc8'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
+        if (f.workCode.trim().length !== 8) e.workCode = t('su_e_wc8'); if (!/^[0-9]{8}$/.test(f.cin.trim())) e.cin = t('fe_cin'); if (f.name.trim().length < 3) e.name = t('tm_e_name'); if (!emailOk(f.email)) e.email = t('fe_email');
         if (f.password.length < 8) e.password = t('su_e_pw'); else if (f.password.length > 72) e.password = t('su_e_pwMax'); else if (f.password !== f.password2) e.password2 = t('su_e_pw2');
         setErrs(e); setOut(''); if (Object.keys(e).length) return;
-        setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password, workCode: f.workCode.trim() }); setBusy(false);
+        setBusy(true); const r = await staffSignup({ kind: f.kind.toUpperCase(), placeCode: f.placeCode, name: f.name.trim(), email: f.email.trim(), password: f.password, workCode: f.workCode.trim(), cin: f.cin.trim() }); setBusy(false);
         if (r.status === 201) { setOut(r.body?.status === 'ACTIVE' ? 'active' : 'wait'); setF({ ...empty, kind: f.kind }); } else if (r.status === 409) setOut('dup'); else if (r.status === 403) { setErrs({ workCode: t('su_e_wcBad') }); setOut('bad'); } else if (r.status === 429) setOut('lock'); else if (r.status === 0) setOut('down'); else { const se = r.status === 400 ? serverFieldErrs(r.body, t) : {}; if (Object.keys(se).length) { setErrs(se); setOut('bad'); } else setOut('srv'); }
     };
     return <div style={{ maxWidth: 620 }}>
@@ -637,6 +646,8 @@ function StaffSignupPage({ embed }: { embed?: Role }) {
             <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_wcHelp')}</p>
             <Field label={t('tm_name')} err={errs.name}><input value={f.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field>
             <Field label={t('ra_email')} err={errs.email}><input type="email" dir="ltr" value={f.email} maxLength={150} onChange={x => set('email', x.target.value)} /></Field>
+            <Field label={t('f_cin')} err={errs.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={f.cin} autoComplete="off" placeholder="00000000" onChange={x => set('cin', x.target.value.replace(/[^0-9]/g, ''))} /></Field>
+            <p className="bl-small" style={{ marginBottom: 14 }}>{t('su_cinHelp')}</p>
             <div className="bl-row2"><Field label={t('su_pw')} err={errs.password}><input type="password" dir="ltr" autoComplete="new-password" value={f.password} onChange={x => set('password', x.target.value)} /></Field>
             <Field label={t('su_pw2')} err={errs.password2}><input type="password" dir="ltr" autoComplete="new-password" value={f.password2} onChange={x => set('password2', x.target.value)} /></Field></div>
             <p className="bl-small">{t('su_note')}</p>
@@ -773,6 +784,72 @@ function StatsView({ tab, s }: { tab: string; s: Stats | null }) {
     return tab === 'over' ? <Dashboard s={s} /> : <StatsViewOld tab={tab} s={s} />;
 }
 
+/* ---------- Annuaire administrateur : donneurs, hôpitaux, banques du sang (lecture seule) ---------- */
+const cityName = (t: (k: string) => string, c?: string) => !c ? '—' : (t('c_' + c) === 'c_' + c ? c : t('c_' + c));
+
+function AdminDonors() {
+    const { t } = useT(); const fd = useFmt();
+    const [region, setRegion] = useState(''); const [rows, setRows] = useState<AdminDonorRow[] | null>(null); const [det, setDet] = useState<AdminDonorDetail | null>(null);
+    useEffect(() => { setDet(null); setRows(null); adminDonors(region || undefined).then(r => setRows(r.status === 200 && Array.isArray(r.body) ? r.body : [])); }, [region]);
+    const open = (id: number) => adminDonorDetail(id).then(r => { if (r.status === 200) setDet(r.body); });
+    const stateOf = (v: AdminVisit) => v.outcome ? t('ba_s_' + v.outcome) : v.status;
+    if (det) return <div>
+        <p><button className="bl-link" onClick={() => setDet(null)}>{t('ad_back')}</button></p>
+        <div className="bl-card">
+            <h3 style={{ margin: '0 0 10px' }}>{det.fullName} <Bt t={det.bloodType} /></h3>
+            <div className="bl-small" style={{ display: 'grid', gap: 4 }}>
+                <span>{t('f_cin')} : <b dir="ltr">{det.cin || '—'}</b></span>
+                <span>{t('f_email')} : <bdi dir="ltr">{det.email || '—'}</bdi></span>
+                <span>{t('f_phone')} : <bdi dir="ltr">{det.phone || '—'}</bdi></span>
+                <span>{t('ad_age')} : {det.age != null ? det.age : '—'}{det.birthDate ? <> · <span dir="ltr">{det.birthDate}</span></> : null}</span>
+                <span>{t('f_city')} : {cityName(t, det.region)}</span>
+                <span>{t('th_last')} : {det.lastDonation ? fd(det.lastDonation, false) : t('neverDonated')}</span>
+                <span>{t('ad_donationsCount')} : <b dir="ltr">{det.donationsCount}</b></span>
+            </div>
+            <h4 style={{ margin: '16px 0 6px' }}>{t('ad_donations', { n: det.donationsCount })}</h4>
+            {det.donations.length === 0 ? <p className="bl-muted">{t('ad_noAppts')}</p> : <ul className="bl-hist">{det.donations.map(v => <li key={v.appointmentId}><span className="bl-bt">{fd(v.scheduledAt)}</span><span style={{ flex: 1 }}>{v.bank}</span></li>)}</ul>}
+            <h4 style={{ margin: '16px 0 6px' }}>{t('ad_appts')}</h4>
+            {det.appointments.length === 0 ? <p className="bl-muted">{t('ad_noAppts')}</p> : <ul className="bl-hist">{det.appointments.map(v => <li key={v.appointmentId}><span className="bl-bt">{fd(v.scheduledAt)}</span><span style={{ flex: 1 }}>{v.bank}</span><span className="bl-muted">{stateOf(v)}</span></li>)}</ul>}
+        </div>
+    </div>;
+    return <div>
+        <p className="bl-small">{t('ad_donorHint')}</p>
+        <div style={{ maxWidth: 360, marginBottom: 12 }}><Field label={t('dir_region')}><select value={region} onChange={x => setRegion(x.target.value)}><option value="">{t('ad_allRegions')}</option>{GOVS.map(g => <option key={g.n} value={g.n}>{t('c_' + g.n)}</option>)}</select></Field></div>
+        {rows === null ? <p className="bl-muted">{t('loading')}</p> : rows.length === 0 ? <p className="bl-muted">{t('ad_noDonors')}</p> : <div className="bl-scroll"><table className="bl-tbl"><thead><tr><th>{t('th_donor')}</th><th>{t('f_cin')}</th><th className="num">{t('ad_age')}</th><th>{t('th_blood')}</th><th>{t('f_city')}</th></tr></thead>
+            <tbody>{rows.map(d => <tr key={d.id}><td><button className="bl-link" onClick={() => open(d.id)}><b>{d.fullName}</b></button></td><td dir="ltr">{d.cin || '—'}</td><td className="num" dir="ltr">{d.age != null ? d.age : '—'}</td><td><Bt t={d.bloodType} /></td><td>{cityName(t, d.region)}</td></tr>)}</tbody></table></div>}
+    </div>;
+}
+
+function AdminPlaces({ kind }: { kind: 'HOSPITAL' | 'BANK' }) {
+    const { t } = useT();
+    const [region, setRegion] = useState(''); const [rows, setRows] = useState<AdminPlaceRow[] | null>(null); const [det, setDet] = useState<AdminPlaceDetail | null>(null);
+    useEffect(() => { setDet(null); setRows(null); adminPlaces(kind, region || undefined).then(r => setRows(r.status === 200 && Array.isArray(r.body) ? r.body : [])); }, [kind, region]);
+    const open = (code: string) => adminPlaceDetail(kind, code).then(r => { if (r.status === 200) setDet(r.body); });
+    if (det) return <div>
+        <p><button className="bl-link" onClick={() => setDet(null)}>{t('ad_back')}</button></p>
+        <div className="bl-card">
+            <h3 style={{ margin: '0 0 4px' }}>{det.name}</h3>
+            <p className="bl-small">{cityName(t, det.city)} · <bdi dir="ltr">{det.code}</bdi>{det.contactEmail ? <> · <bdi dir="ltr">{det.contactEmail}</bdi></> : null}</p>
+            <div className="bl-kpis" style={{ marginTop: 8 }}>
+                <div className="bl-kpi"><b dir="ltr">{det.staff.length}</b><span>{t('ad_staffList')}</span></div>
+                <div className="bl-kpi"><b dir="ltr">{det.requestsTotal}</b><span>{t('ad_reqTotal')}</span></div>
+                {det.kind === 'BANK' && <><div className="bl-kpi"><b dir="ltr">{det.appointmentsTotal}</b><span>{t('ad_apptsTotal')}</span></div>
+                    <div className="bl-kpi"><b dir="ltr">{det.donationsValidated}</b><span>{t('ad_donValidated')}</span></div></>}
+            </div>
+            <h4 style={{ margin: '16px 0 6px' }}>{t('ad_staffList')}</h4>
+            {det.staff.length === 0 ? <p className="bl-muted">{t('ad_noStaff')}</p> : <ul className="bl-hist">{det.staff.map(s => <li key={s.code}><span style={{ flex: 1 }}><b>{s.fullName}</b>{s.cin ? <> · <span dir="ltr" className="bl-muted">{s.cin}</span></> : null}<br /><span className="bl-small"><bdi dir="ltr">{s.email}</bdi></span></span><span className="bl-bt">{s.status}</span></li>)}</ul>}
+            {det.kind === 'BANK' && <><h4 style={{ margin: '16px 0 6px' }}>{t('ad_stock')}</h4>
+                {det.stock.length === 0 ? <p className="bl-muted">{t('ad_noStock')}</p> : <div className="bl-scroll"><table className="bl-tbl"><thead><tr><th>{t('th_blood')}</th><th className="num">{t('k_units')}</th><th className="num">{t('k_thr')}</th></tr></thead>
+                    <tbody>{det.stock.map(s => <tr key={s.bloodType}><td><Bt t={s.bloodType} /></td><td className="num" dir="ltr">{s.units}</td><td className="num" dir="ltr">{s.threshold}</td></tr>)}</tbody></table></div>}</>}
+        </div>
+    </div>;
+    return <div>
+        <p className="bl-small">{t('ad_placeHint')}</p>
+        <div style={{ maxWidth: 360, marginBottom: 12 }}><Field label={t('dir_region')}><select value={region} onChange={x => setRegion(x.target.value)}><option value="">{t('ad_allRegions')}</option>{GOVS.map(g => <option key={g.n} value={g.n}>{t('c_' + g.n)}</option>)}</select></Field></div>
+        {rows === null ? <p className="bl-muted">{t('loading')}</p> : rows.length === 0 ? <p className="bl-muted">{t('ad_noPlaces')}</p> : <ul className="bl-hist">{rows.map(p => <li key={p.code}><span style={{ flex: 1 }}><button className="bl-link" onClick={() => open(p.code)}><b>{p.name}</b></button></span><span className="bl-muted">{cityName(t, p.city)}</span><span className="bl-bt">{t('ad_staffList')} · {p.staffCount}</span></li>)}</ul>}
+    </div>;
+}
+
 function AdminPage() {
     const { t } = useT(); const fd = useFmt();
     const [on, setOn] = useState(adminLoggedIn()); const [pw, setPw] = useState(''); const [aem, setAem] = useState(''); const [bad, setBad] = useState<'' | 'wrong' | 'off' | 'lock' | 'down'>(''); const [busy, setBusy] = useState(false);
@@ -804,8 +881,8 @@ function AdminPage() {
             <span style={{ display: 'block' }}>{t('ra_email')} : <b dir="ltr">{granted.email}</b></span>
             {granted.initialPassword ? <span style={{ display: 'block' }}>{t('lg_pw')} : <b dir="ltr">{granted.initialPassword}</b></span> : <span className="bl-small" style={{ display: 'block', marginTop: 6 }}>{t('ad_ownPw')}</span>}</Notice></div>}
         {fail && <Down />}
-        <div className="bl-tabs bl-tabs-wrap" role="tablist">{[['over', t('as_over')], ['reg', t('as_reg')], ['hos', t('as_hos')], ['ban', t('as_ban')], ['peo', t('as_peo')], ['req', t('as_req') + (pend.length + stf.filter(s => s.status === 'PENDING').length ? ' (' + (pend.length + stf.filter(s => s.status === 'PENDING').length) + ')' : '')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab !== 'req' ? <StatsView tab={tab} s={stats} /> : !rows ? <p className="bl-muted">{t('loading')}</p> : <>
+        <div className="bl-tabs bl-tabs-wrap" role="tablist">{[['over', t('as_over')], ['reg', t('as_reg')], ['hos', t('as_hos')], ['ban', t('as_ban')], ['peo', t('as_peo')], ['adon', t('ad_donors')], ['ahos', t('ad_hosp')], ['aban', t('ad_banks')], ['req', t('as_req') + (pend.length + stf.filter(s => s.status === 'PENDING').length ? ' (' + (pend.length + stf.filter(s => s.status === 'PENDING').length) + ')' : '')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'adon' ? <AdminDonors /> : tab === 'ahos' ? <AdminPlaces kind="HOSPITAL" /> : tab === 'aban' ? <AdminPlaces kind="BANK" /> : tab !== 'req' ? <StatsView tab={tab} s={stats} /> : !rows ? <p className="bl-muted">{t('loading')}</p> : <>
             <h3 style={{ margin: '18px 0 8px' }}>{t('ad_pending', { n: pend.length })}</h3>
             {pend.length === 0 ? <p className="bl-muted">{t('ad_none')}</p> : <ul className="bl-hist">{pend.map(r => <li key={r.id} style={{ display: 'block' }}>
                 <b>{r.institutionName}</b> <span className="bl-bt">{t(r.kind === 'HOSPITAL' ? 'ra_k_hospital' : 'ra_k_bank')}</span>
@@ -946,4 +1023,4 @@ export function App() {
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;
-        }
+                }
