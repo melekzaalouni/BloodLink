@@ -5,20 +5,53 @@ server:
 spring:
   application:
     name: donor-service
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/donor_db}
     username: ${DB_USER:donor}
     password: ${DB_PASSWORD}
+
   jpa:
     hibernate:
       ddl-auto: update
     open-in-view: false
+
+# Configuration du client gRPC vers stock-service
+grpc:
+  client:
+    stock:
+      address: ${STOCK_GRPC_ADDRESS:static://localhost:9090}
+      negotiationType: PLAINTEXT
+
+# Configuration du client Stock
+bloodlink:
+  stock:
+    deadline-ms: 2000
+
+# Resilience4j : Retry et Circuit Breaker
+resilience4j:
+  retry:
+    instances:
+      stock:
+        max-attempts: 3
+        wait-duration: 500ms
+
+  circuitbreaker:
+    instances:
+      stock:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info,circuitbreakers,circuitbreakerevents
+
   endpoint:
     health:
       probes:
