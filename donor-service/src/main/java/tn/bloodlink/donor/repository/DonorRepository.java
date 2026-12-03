@@ -8,4 +8,6 @@ public interface DonorRepository extends JpaRepository<Donor, Long> {
     boolean existsByEmail(String email);
 
     boolean existsByEmailAndIdNot(String email, Long id);
+    boolean existsByCin(String cin);
+    boolean existsByCinAndIdNot(String cin, Long id);
 }
