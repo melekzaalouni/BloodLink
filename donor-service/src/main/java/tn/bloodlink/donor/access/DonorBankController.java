@@ -25,14 +25,16 @@ public class DonorBankController {
     private final PlaceRepository places;
     private final BankStockRepository stocks;
     private final BankStockSeeder seeder;
+    private final DonorRegionPolicy regions;
 
-    public DonorBankController(PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder) {
-        this.places = places; this.stocks = stocks; this.seeder = seeder;
+    public DonorBankController(PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder, DonorRegionPolicy regions) {
+        this.places = places; this.stocks = stocks; this.seeder = seeder; this.regions = regions;
     }
 
     @GetMapping
     public List<BankNeed> banks(@RequestAttribute("access.claims") AccessToken.Claims who) {
-        return places.findByKindOrderByName(Place.Kind.BANK).stream().map(b -> {
+        java.util.Set<String> ok = regions.allowedRegions(who.code());
+        return places.findByKindOrderByName(Place.Kind.BANK).stream().filter(b -> b.getCity() != null && ok.contains(b.getCity().toLowerCase())).map(b -> {
             seeder.ensureRows(b.getCode());
             List<StockRow> rows = stocks.findByPlaceCodeIgnoreCase(b.getCode()).stream()
                     .sorted(Comparator.comparingInt(s -> ORDER.indexOf(s.getBloodType()) < 0 ? 99 : ORDER.indexOf(s.getBloodType())))

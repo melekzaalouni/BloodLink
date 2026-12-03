@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1/access")
 public class StaffSignupController {
     public record Institution(String code, String name, String city) { }
-    public record Signup(String kind, String placeCode, String name, String email, String password, String workCode) { }
+    public record Signup(String kind, String placeCode, String name, String email, String password, String workCode, String cin) { }
     private static final int MAX_STAFF = 50;
     private final PlaceRepository places;
     private final StaffMemberRepository staff;
@@ -26,10 +26,13 @@ public class StaffSignupController {
     private final AccountService accounts;
     private final boolean autoApprove;
     private final WorkCodePolicy workCodes;
+    private final DonorLookupRepository donorRepo;
+    @Value("${bloodlink.access.cin-required:true}")
+    private boolean cinRequired;
 
-    public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts, WorkCodePolicy workCodes,
+    public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts, WorkCodePolicy workCodes, DonorLookupRepository donorRepo,
             @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
-        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.autoApprove = autoApprove;
+        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.donorRepo = donorRepo; this.autoApprove = autoApprove;
     }
 
     /** Names and cities of the validated institutions, so a person can pick theirs. No e-mail, no contact. */
@@ -48,6 +51,9 @@ public class StaffSignupController {
         if (name.length() < 3 || name.length() > 120) throw bad("name is required (3 to 120 characters)");
         if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") || email.length() > 150) throw bad("email is not valid");
         if (pw.length() < 8 || pw.length() > 72) throw bad("password must have 8 to 72 characters");
+        String cin = s.cin() == null || s.cin().isBlank() ? null : s.cin().strip();
+        if (cin == null && cinRequired) throw bad("cin is required (8 digits)");
+        if (cin != null && !cin.matches("^[0-9]{8}$")) throw bad("cin must be exactly 8 digits");
         Place p = s.placeCode() == null ? null : places.findByKindAndCodeIgnoreCase(kind, s.placeCode().strip()).orElse(null);
         if (p == null) throw bad("unknown institution");
         if (s.workCode() == null || s.workCode().strip().length() != SharedWorkCodePolicy.LENGTH) throw bad("work code must have exactly 8 characters");
@@ -55,11 +61,14 @@ public class StaffSignupController {
         if (!workCodes.accepts(p, name, email, s.workCode())) { workCodes.recordFailure(p); throw new ResponseStatusException(HttpStatus.FORBIDDEN, "work code is not valid for this institution"); }
         if (accounts.emailTaken(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This e-mail already has an account");
         if (staff.countByRoleAndPlaceCodeIgnoreCase(kind.name(), p.getCode()) >= MAX_STAFF) throw new ResponseStatusException(HttpStatus.CONFLICT, "Staff limit reached");
+        if (cin != null && (staff.existsByCin(cin) || donorRepo.existsByCin(cin))) throw new ResponseStatusException(HttpStatus.CONFLICT, "This CIN already has an account");
         int n = 1;
         while (staff.existsByCodeIgnoreCase(p.getCode() + "-S" + n)) n++;
         String code = p.getCode() + "-S" + n;
         String status = autoApprove ? "ACTIVE" : "PENDING";
-        staff.save(new StaffMember(kind.name(), p.getCode(), code, name, email, status));
+        StaffMember sm = new StaffMember(kind.name(), p.getCode(), code, name, email, status);
+        sm.setCin(cin);
+        staff.save(sm);
         credentials.save(new Credential(kind.name(), code, hasher.hash(pw)));
         return Map.of("code", code, "status", status);
     }

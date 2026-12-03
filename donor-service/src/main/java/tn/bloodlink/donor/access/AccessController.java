@@ -11,7 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1/access")
 public class AccessController {
-    public record LoginRequest(String role, String code, String email, String password) { }
+    public record LoginRequest(String role, String code, String email, String password, String cin) { }
     public record LoginResponse(String token, String role, String code, String name, String city) { }
     public record ProfileRequest(Long donorId, String city, String password) { }
     public record ProfileResponse(Long donorId, String code, String city) { }
@@ -22,11 +22,12 @@ public class AccessController {
     private final PasswordHasher hasher;
     private final DonorProfileRepository profiles;
     private final DonorLookupRepository donors;
+    private final NotificationService notices;
 
     public AccessController(AccessToken tokens, AccountService accounts, CredentialRepository credentials, PasswordHasher hasher,
-            DonorProfileRepository profiles, DonorLookupRepository donors) {
+            DonorProfileRepository profiles, DonorLookupRepository donors, NotificationService notices) {
         this.tokens = tokens; this.accounts = accounts; this.credentials = credentials; this.hasher = hasher;
-        this.profiles = profiles; this.donors = donors;
+        this.profiles = profiles; this.donors = donors; this.notices = notices;
     }
 
     @PostMapping("/login")
@@ -37,9 +38,13 @@ public class AccessController {
         String code = r.code() == null ? "" : r.code().trim();
         // v6: the code is optional for every role; without it, the e-mail alone designates the account.
         AccountService.Identity id = (code.isEmpty() ? accounts.byEmail(role, r.email().trim()) : accounts.identity(role, code, r.email().trim())).orElseThrow(AccessController::bad);
+        // CIN + e-mail + password: when the account has a CIN, the CIN typed must be the same. Accounts without CIN (old ones, institutions) still log in without it.
+        String have = accounts.cinOf(role, id.code());
+        if (have != null && !have.equals(r.cin() == null ? "" : r.cin().strip())) throw bad();
         Credential c = credentials.findByRoleAndCodeIgnoreCase(role, id.code()).orElseThrow(AccessController::bad);
         if (!hasher.matches(r.password(), c.getPasswordHash())) throw bad();
         if (accounts.isPendingStaff(role, id.code())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account waiting for validation");
+        notices.loginNotice(r.email().trim(), id.name()); // fire-and-forget: never blocks the login
         return new LoginResponse(tokens.issue(role, id.code(), id.name()), role, id.code(), id.name(), id.city());
     }
 

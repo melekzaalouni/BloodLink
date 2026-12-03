@@ -19,16 +19,17 @@ import tn.bloodlink.donor.domain.Donor;
 @RestController
 @RequestMapping("/api/v1/access/me")
 public class MeController {
-    public record Me(String role, String code, String name, String email, String phone, String city, Long donorId, String workCode) { }
-    public record MeUpdate(String name, String email, String phone, String city) { }
+    public record Me(String role, String code, String name, String email, String phone, String city, Long donorId, String workCode, String cin) { }
+    public record MeUpdate(String name, String email, String phone, String city, String cin) { }
 
     private final AccountService accounts;
     private final DonorProfileRepository profiles;
     private final DonorLookupRepository donors;
     private final PlaceRepository places;
+    private final StaffMemberRepository staffRepo;
 
-    public MeController(AccountService accounts, DonorProfileRepository profiles, DonorLookupRepository donors, PlaceRepository places) {
-        this.accounts = accounts; this.profiles = profiles; this.donors = donors; this.places = places;
+    public MeController(AccountService accounts, DonorProfileRepository profiles, DonorLookupRepository donors, PlaceRepository places, StaffMemberRepository staffRepo) {
+        this.staffRepo = staffRepo; this.accounts = accounts; this.profiles = profiles; this.donors = donors; this.places = places;
     }
 
     @GetMapping
@@ -40,7 +41,7 @@ public class MeController {
             donorId = profiles.findByCodeIgnoreCase(who.code()).map(DonorProfile::getDonorId).orElse(null);
             phone = profiles.findByCodeIgnoreCase(who.code()).flatMap(p -> donors.findById(p.getDonorId())).map(Donor::getPhone).orElse("");
         }
-        return new Me(i.role(), i.code(), i.name(), i.email(), phone == null ? "" : phone, i.city(), donorId, workCodeOf(who));
+        return new Me(i.role(), i.code(), i.name(), i.email(), phone == null ? "" : phone, i.city(), donorId, workCodeOf(who), accounts.cinOf(who.role(), who.code()));
     }
 
     /** Only the institution account itself (not its staff) sees the work code, to hand it to its doctors or managers. */
@@ -61,6 +62,13 @@ public class MeController {
             if (u.name() == null || u.name().isBlank() || u.name().length() > 120) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "name is required (120 characters at most)");
             if (u.phone() != null && !u.phone().isBlank() && !u.phone().matches("^\\+?[0-9]{8,15}$")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "phone must contain 8 to 15 digits, optional leading +");
             donors.findByEmailIgnoreCase(u.email()).filter(o -> !o.getId().equals(d.getId())).ifPresent(o -> { throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already used"); });
+            // an old donor without CIN can add it here (8 digits, unique); an existing CIN is never replaced
+            if (u.cin() != null && !u.cin().isBlank() && d.getCin() == null) {
+                String c = u.cin().strip();
+                if (!c.matches("^[0-9]{8}$")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "cin must be exactly 8 digits");
+                if (donors.existsByCin(c) || staffRepo.existsByCin(c)) throw new ResponseStatusException(HttpStatus.CONFLICT, "This CIN already has an account");
+                d.setCin(c);
+            }
             d.setFullName(u.name().trim()); d.setEmail(u.email().trim()); d.setPhone(u.phone() == null || u.phone().isBlank() ? null : u.phone());
             donors.save(d);
             p.moveTo(u.city(), xy[0], xy[1]);

@@ -26,19 +26,19 @@ import tn.bloodlink.donor.domain.Donor;
 /**
  * Appointments of ONE blood bank and the manager's validation (role BANK only, see AccessFilter).
  * - GET  /api/v1/bank-appointments?from=&to=        the bank's own appointments (calendar + list)
- * - POST /api/v1/bank-appointments/{id}/validate    {donorName, present}
+ * - POST /api/v1/bank-appointments/{id}/validate    {present}
  * present = true : +1 unit in this bank's stock for the donor's blood type, donor.lastDonation = appointment date
  *                  (the existing 56-day rule then blocks a new appointment), outcome PRESENT.
  * present = false: outcome ABSENT, nothing else changes.
- * The manager can answer only once the appointment time has come, only once per appointment, and must type
- * the donor's name (case and accents ignored). Times are Tunis time (the site books in Tunis wall-clock time).
+ * The donor's name is shown automatically. The manager can click Valider (present) or Rejeter (absent) only on the day of the
+ * reservation (Tunis calendar day), and only once per appointment. Times are Tunis time (the site books in Tunis wall-clock time).
  */
 @RestController
 public class BankAppointmentController {
     static final ZoneId TUNIS = ZoneId.of("Africa/Tunis");
 
-    public record Row(Long id, LocalDateTime scheduledAt, String donorName, String bloodType, String state, boolean canValidate) { }
-    public record Validate(String donorName, Boolean present) { }
+    public record Row(Long id, LocalDateTime scheduledAt, String donorName, String donorCin, String bloodType, String state, boolean canValidate) { }
+    public record Validate(Boolean present) { }
 
     private final PlaceRepository places;
     private final StaffMemberRepository staff;
@@ -61,16 +61,12 @@ public class BankAppointmentController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only a BANK account can use this route"));
     }
 
-    static String norm(String s) {
-        if (s == null) return "";
-        String n = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        return n.trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
-    }
-
     static String state(Appointment a, String outcome, LocalDateTime now) {
         if (outcome != null) return outcome;
         if (a.getStatus() == AppointmentStatus.CANCELLED) return "CANCELLED";
-        return a.getScheduledAt().isAfter(now) ? "UPCOMING" : "TO_VALIDATE";
+        LocalDate day = a.getScheduledAt().toLocalDate(), today = now.toLocalDate();
+        if (day.isAfter(today)) return "UPCOMING";
+        return day.isEqual(today) ? "TO_VALIDATE" : "MISSED";
     }
 
     @GetMapping("/api/v1/bank-appointments")
@@ -90,7 +86,7 @@ public class BankAppointmentController {
         return list.stream().map(a -> {
             Donor d = byId.get(a.getDonorId());
             String st = state(a, outcomes.get(a.getId()), now);
-            return new Row(a.getId(), a.getScheduledAt(), d != null ? d.getFullName() : "?", d != null ? d.getBloodType() : null, st, "TO_VALIDATE".equals(st));
+            return new Row(a.getId(), a.getScheduledAt(), d != null ? d.getFullName() : "?", d != null ? d.getCin() : null, d != null ? d.getBloodType() : null, st, "TO_VALIDATE".equals(st));
         }).toList();
     }
 
@@ -98,8 +94,8 @@ public class BankAppointmentController {
     @Transactional
     public Row validate(@RequestAttribute("access.claims") AccessToken.Claims who, @PathVariable Long id, @RequestBody Validate v) {
         Place bank = bank(who);
-        if (v == null || v.present() == null || v.donorName() == null || v.donorName().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "donorName and present are required");
+        if (v == null || v.present() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "present is required (true = Valider, false = Rejeter)");
         Appointment a = appointments.findById(id)
                 .filter(x -> x.getBankName().equalsIgnoreCase(bank.getName()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found at this blood bank"));
@@ -108,12 +104,11 @@ public class BankAppointmentController {
         if (validations.findByAppointmentId(id).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This appointment was already validated");
         LocalDateTime now = LocalDateTime.now(TUNIS);
-        if (a.getScheduledAt().isAfter(now))
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "The appointment time has not come yet");
+        // Valider and Rejeter work only on the day of the reservation (Tunis calendar day), not before and not after
+        if (!a.getScheduledAt().toLocalDate().isEqual(now.toLocalDate()))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "An appointment can be validated or rejected only on the day of the reservation");
         Donor donor = donors.findById(a.getDonorId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Donor not found"));
-        if (!norm(donor.getFullName()).equals(norm(v.donorName())))
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "The name does not match the donor of this appointment");
         if (v.present()) {
             String bt = donor.getBloodType();
             if (bt == null || bt.isBlank())
@@ -131,7 +126,7 @@ public class BankAppointmentController {
         }
         validations.save(new DonationValidation(a.getId(), donor.getId(), bank.getCode(),
                 v.present() ? DonationValidation.PRESENT : DonationValidation.ABSENT, who.code()));
-        return new Row(a.getId(), a.getScheduledAt(), donor.getFullName(), donor.getBloodType(),
+        return new Row(a.getId(), a.getScheduledAt(), donor.getFullName(), donor.getCin(), donor.getBloodType(),
                 v.present() ? DonationValidation.PRESENT : DonationValidation.ABSENT, false);
     }
 }
