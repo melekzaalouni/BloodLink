@@ -33,6 +33,16 @@ public class NotificationService {
         this.mail = mail;
     }
 
+    /** Welcome e-mail when an account is created (donor or staff of an institution). */
+    public void accountCreated(String email, String name, String code, String roleLabel, boolean pending) {
+        if (email == null || email.isBlank()) return;
+        String body = "Bonjour " + name + ",\n\n"
+                + "Votre compte BloodLink a bien été créé (" + roleLabel + ", code " + code + ").\n\n"
+                + (pending ? "Il sera actif après validation par votre établissement ou l'administrateur.\n\n" : "Vous pouvez vous connecter dès maintenant.\n\n")
+                + "BloodLink";
+        pool.execute(() -> quiet(email, "BloodLink : votre compte est créé", body));
+    }
+
     /** Short notice to the account's address after a successful login. */
     public void loginNotice(String email, String name) {
         if (email == null || email.isBlank()) return;

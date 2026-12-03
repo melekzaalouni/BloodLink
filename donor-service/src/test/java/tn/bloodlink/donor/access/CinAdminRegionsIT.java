@@ -134,5 +134,15 @@ class CinAdminRegionsIT {
         assertEquals(1, bd.get("appointmentsTotal").asInt());
         call(get("/api/v1/admin/places/BANK/NOPE"), admin, null, 404);
         call(get("/api/v1/admin/places?kind=PIZZA"), admin, null, 400);
+
+        // the region rule is enforced server-side: a Sousse donor can neither book nor read the slots of the Gabes bank, but can book in Sousse
+        String day = java.time.LocalDate.now().plusDays(5) + "T11:00:00";
+        call(post("/api/v1/donors/" + d1 + "/appointments"), t1, "{\"bankName\":\"Banque CIN Gabes\",\"scheduledAt\":\"" + day + "\"}", 422);
+        call(get("/api/v1/slots").param("bank", "Banque CIN Gabes"), t1, null, 403);
+        call(get("/api/v1/slots").param("bank", "Banque CIN Sousse"), t1, null, 200);
+        call(post("/api/v1/donors/" + d1 + "/appointments"), t1, "{\"bankName\":\"Banque CIN Sousse\",\"scheduledAt\":\"" + day + "\"}", 201);
+        // a donor without a known region keeps the old behaviour: booking is not blocked
+        long d3 = donor("Sans Ville", "ville@cin.tn", "44444444", 201);
+        call(post("/api/v1/donors/" + d3 + "/appointments"), null, "{\"bankName\":\"Banque CIN Gabes\",\"scheduledAt\":\"" + java.time.LocalDate.now().plusDays(5) + "T12:00:00\"}", 201);
     }
 }

@@ -167,7 +167,8 @@ function Login({ want }: { want?: Role }) {
                     {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
                     {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
-                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</button></p>}
+                {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <><p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</button></p>
+                <p className="bl-small" style={{ marginTop: 6 }}><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p></>}
             </div> : <div>
                 {role === 'donor' ? <DonorForm onCreated={setCreated} /> : <StaffSignupPage embed={role} />}
                 {created && <p style={{ marginTop: 14 }}><button className="bl-btn" onClick={() => enterNew(created)}>{t('lg_enter')}</button></p>}
@@ -686,18 +687,9 @@ function StatsViewOld({ tab, s }: { tab: string; s: Stats | null }) {
     const num = (v: any) => <td className="num" dir="ltr">{v}</td>;
     if (tab === 'reg') return s.regions.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('f_city')}</th><th className="num">{t('as_c_donors')}</th><th className="num">{t('as_c_hos')}</th><th className="num">{t('as_c_ban')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_req')}</th><th className="num">{t('as_c_units')}</th><th className="num">{t('as_c_appt')}</th></tr></thead>
         <tbody>{s.regions.map(r => <tr key={r.city}><td><b>{city(r.city)}</b></td>{num(r.donors)}{num(r.hospitals)}{num(r.banks)}{num(r.staff)}{num(r.bloodRequests)}{num(r.unitsRequested)}{num(r.appointmentsBooked)}</tr>)}</tbody></table></div>;
-    if (tab === 'hos') return s.hospitals.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('as_c_name')}</th><th>{t('f_city')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_req')}</th><th className="num">{t('as_c_units')}</th></tr></thead>
-        <tbody>{s.hospitals.map(h => <tr key={h.code}><td><b>{h.name}</b><br /><span className="bl-small" dir="ltr">{h.code}</span></td><td>{city(h.city)}</td>{num(h.staff)}{num(h.bloodRequests)}{num(h.unitsRequested)}</tr>)}</tbody></table></div>;
     if (tab === 'ban') return s.banks.length === 0 ? <p className="bl-muted">{t('as_none')}</p> : <div className="bl-scroll"><table className="bl-tbl" style={{ marginTop: 12 }}><thead><tr><th>{t('as_c_name')}</th><th>{t('f_city')}</th><th className="num">{t('as_c_staff')}</th><th className="num">{t('as_c_appt')}</th><th className="num">{t('as_c_cancel')}</th></tr></thead>
         <tbody>{s.banks.map(h => <tr key={h.code}><td><b>{h.name}</b><br /><span className="bl-small" dir="ltr">{h.code}</span></td><td>{city(h.city)}</td>{num(h.staff)}{num(h.appointmentsBooked)}{num(h.appointmentsCancelled)}</tr>)}</tbody></table></div>;
-    const P = s.people;
-    return <div>
-        <h3 style={{ margin: '14px 0 0' }}>{t('as_bt')}</h3>{P.donorsByBloodType.length ? <Bars rows={P.donorsByBloodType} /> : <p className="bl-muted">{t('as_none')}</p>}
-        <h3 style={{ margin: '4px 0 0' }}>{t('as_byCity')}</h3>{P.donorsByCity.length ? <Bars rows={P.donorsByCity} tr={city} /> : <p className="bl-muted">{t('as_none')}</p>}
-        {P.donorsWithoutCity > 0 && <p className="bl-small">{t('as_noCity', { n: P.donorsWithoutCity })}</p>}
-        <h3 style={{ margin: '14px 0 0' }}>{t('as_month')}</h3><Bars rows={P.newDonorsByMonth} />
-        <p className="bl-small">{t('as_privacy')}</p>
-    </div>;
+    return null;
 }
 
 /* ---------- Tableau de bord administrateur : graphiques SVG, chiffres comptés dans la base uniquement ---------- */
@@ -881,7 +873,7 @@ function AdminPage() {
             <span style={{ display: 'block' }}>{t('ra_email')} : <b dir="ltr">{granted.email}</b></span>
             {granted.initialPassword ? <span style={{ display: 'block' }}>{t('lg_pw')} : <b dir="ltr">{granted.initialPassword}</b></span> : <span className="bl-small" style={{ display: 'block', marginTop: 6 }}>{t('ad_ownPw')}</span>}</Notice></div>}
         {fail && <Down />}
-        <div className="bl-tabs bl-tabs-wrap" role="tablist">{[['over', t('as_over')], ['reg', t('as_reg')], ['hos', t('as_hos')], ['ban', t('as_ban')], ['peo', t('as_peo')], ['adon', t('ad_donors')], ['ahos', t('ad_hosp')], ['aban', t('ad_banks')], ['req', t('as_req') + (pend.length + stf.filter(s => s.status === 'PENDING').length ? ' (' + (pend.length + stf.filter(s => s.status === 'PENDING').length) + ')' : '')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        <div className="bl-tabs bl-tabs-wrap" role="tablist">{[['over', t('as_over')], ['reg', t('as_reg')], ['ban', t('as_ban')], ['adon', t('ad_donors')], ['ahos', t('ad_hosp')], ['aban', t('ad_banks')], ['req', t('as_req') + (pend.length + stf.filter(s => s.status === 'PENDING').length ? ' (' + (pend.length + stf.filter(s => s.status === 'PENDING').length) + ')' : '')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
         {tab === 'adon' ? <AdminDonors /> : tab === 'ahos' ? <AdminPlaces kind="HOSPITAL" /> : tab === 'aban' ? <AdminPlaces kind="BANK" /> : tab !== 'req' ? <StatsView tab={tab} s={stats} /> : !rows ? <p className="bl-muted">{t('loading')}</p> : <>
             <h3 style={{ margin: '18px 0 8px' }}>{t('ad_pending', { n: pend.length })}</h3>
             {pend.length === 0 ? <p className="bl-muted">{t('ad_none')}</p> : <ul className="bl-hist">{pend.map(r => <li key={r.id} style={{ display: 'block' }}>

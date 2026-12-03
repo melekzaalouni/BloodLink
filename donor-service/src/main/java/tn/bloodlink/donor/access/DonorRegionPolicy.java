@@ -25,7 +25,15 @@ public class DonorRegionPolicy {
 
     /** Regions (governorate names, lower case) whose banks this donor can see. Empty when the donor's region is unknown. */
     public Set<String> allowedRegions(String donorCode) {
-        String own = profiles.findByCodeIgnoreCase(donorCode).map(DonorProfile::getCity).orElse(null);
+        return allowed(profiles.findByCodeIgnoreCase(donorCode).map(DonorProfile::getCity).orElse(null));
+    }
+
+    /** Same rule from the donor id (used when booking an appointment). Empty when the donor's region is unknown. */
+    public Set<String> allowedRegionsByDonorId(Long donorId) {
+        return allowed(donorId == null ? null : profiles.findByDonorId(donorId).map(DonorProfile::getCity).orElse(null));
+    }
+
+    private Set<String> allowed(String own) {
         Set<String> out = new LinkedHashSet<>();
         if (own == null) return out;
         out.add(own.toLowerCase());
@@ -42,5 +50,10 @@ public class DonorRegionPolicy {
 
     public boolean sees(String donorCode, String bankCity) {
         return bankCity != null && allowedRegions(donorCode).contains(bankCity.toLowerCase());
+    }
+
+    /** True when the rule cannot decide (donor without a known region): those accounts keep the old behaviour. */
+    public boolean unknownRegion(String donorCode) {
+        return allowedRegions(donorCode).isEmpty();
     }
 }

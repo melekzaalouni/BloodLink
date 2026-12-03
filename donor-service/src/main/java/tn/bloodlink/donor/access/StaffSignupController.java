@@ -27,12 +27,13 @@ public class StaffSignupController {
     private final boolean autoApprove;
     private final WorkCodePolicy workCodes;
     private final DonorLookupRepository donorRepo;
+    private final NotificationService notices;
     @Value("${bloodlink.access.cin-required:true}")
     private boolean cinRequired;
 
     public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts, WorkCodePolicy workCodes, DonorLookupRepository donorRepo,
-            @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
-        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.donorRepo = donorRepo; this.autoApprove = autoApprove;
+            NotificationService notices, @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
+        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.donorRepo = donorRepo; this.notices = notices; this.autoApprove = autoApprove;
     }
 
     /** Names and cities of the validated institutions, so a person can pick theirs. No e-mail, no contact. */
@@ -70,6 +71,8 @@ public class StaffSignupController {
         sm.setCin(cin);
         staff.save(sm);
         credentials.save(new Credential(kind.name(), code, hasher.hash(pw)));
+        // Welcome e-mail (fire-and-forget: never blocks the sign-up).
+        notices.accountCreated(email, name, code, kind == Place.Kind.HOSPITAL ? "hôpital" : "banque de sang", "PENDING".equals(status));
         return Map.of("code", code, "status", status);
     }
 

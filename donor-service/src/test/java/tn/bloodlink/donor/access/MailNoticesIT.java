@@ -54,6 +54,7 @@ class MailNoticesIT {
     }
 
     @Autowired MockMvc mvc;
+    @Autowired PlaceRepository placeRepo;
     final ObjectMapper om = new ObjectMapper();
 
     String call(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder rb, String tok, String body, int st) throws Exception {
@@ -79,6 +80,10 @@ class MailNoticesIT {
         String p = call(post("/api/v1/access/donor-profiles"), null, "{\"donorId\":" + id + ",\"city\":\"Sousse\",\"password\":\"Motdepasse1\"}", 201);
         String code = om.readTree(p).get("code").asText();
 
+        // 0) account-created e-mail at sign-up (donor)
+        awaitMail("donneur@mail.tn");
+        assertTrue(SENT.stream().anyMatch(s -> s.startsWith("donneur@mail.tn|BloodLink : votre compte est créé")), SENT.toString());
+
         // 1) login notice to the account's address, login still answers at once
         String l = call(post("/api/v1/access/login"), null, "{\"role\":\"DONOR\",\"email\":\"donneur@mail.tn\",\"password\":\"Motdepasse1\"}", 200);
         String tok = om.readTree(l).get("token").asText();
@@ -91,5 +96,11 @@ class MailNoticesIT {
         awaitMail("banque@mail.tn");
         assertTrue(SENT.stream().anyMatch(s -> s.startsWith("donneur@mail.tn|BloodLink : rendez-vous confirmé")), SENT.toString());
         assertTrue(SENT.stream().anyMatch(s -> s.startsWith("banque@mail.tn|BloodLink : nouveau rendez-vous")), SENT.toString());
+
+        // 3) account-created e-mail at staff sign-up (institution account)
+        String wc = placeRepo.findAll().stream().filter(x -> x.getCode().equals("BM-1")).findFirst().get().getWorkCode();
+        call(post("/api/v1/access/staff-signup"), null, "{\"kind\":\"BANK\",\"placeCode\":\"BM-1\",\"name\":\"Gestionnaire Mail\",\"email\":\"gestion@mail.tn\",\"password\":\"Motdepasse1\",\"workCode\":\"" + wc + "\"}", 201);
+        awaitMail("gestion@mail.tn");
+        assertTrue(SENT.stream().anyMatch(s -> s.startsWith("gestion@mail.tn|BloodLink : votre compte est créé")), SENT.toString());
     }
 }

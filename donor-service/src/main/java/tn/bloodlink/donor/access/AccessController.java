@@ -61,6 +61,8 @@ public class AccessController {
         String code = "D-" + (1000 + r.donorId());
         profiles.save(new DonorProfile(r.donorId(), code, r.city(), xy[0], xy[1]));
         credentials.save(new Credential("DONOR", code, hasher.hash(r.password())));
+        // Welcome e-mail (fire-and-forget: never blocks the sign-up).
+        donors.findById(r.donorId()).ifPresent(d -> notices.accountCreated(d.getEmail(), d.getFullName(), code, "donneur", false));
         return new ProfileResponse(r.donorId(), code, r.city());
     }
 

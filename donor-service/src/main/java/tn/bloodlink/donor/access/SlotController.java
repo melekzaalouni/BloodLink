@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import tn.bloodlink.donor.domain.AppointmentStatus;
 
@@ -23,14 +25,23 @@ public class SlotController {
 
     private final AppointmentLookupRepository appointments;
     private final DonorProfileRepository profiles;
+    private final DonorRegionPolicy donorRegions;
+    private final PlaceRepository places;
 
-    public SlotController(AppointmentLookupRepository appointments, DonorProfileRepository profiles) {
-        this.appointments = appointments; this.profiles = profiles;
+    public SlotController(AppointmentLookupRepository appointments, DonorProfileRepository profiles, DonorRegionPolicy donorRegions, PlaceRepository places) {
+        this.appointments = appointments; this.profiles = profiles; this.donorRegions = donorRegions; this.places = places;
     }
 
     @GetMapping
     public List<Taken> taken(@RequestAttribute("access.claims") AccessToken.Claims who, @RequestParam String bank,
             @RequestParam(required = false) LocalDate from, @RequestParam(defaultValue = "14") int days) {
+        // Same region rule as the bank lists: a donor cannot probe the slots of a bank outside their regions.
+        java.util.Set<String> ok = donorRegions.allowedRegions(who.code());
+        if (!ok.isEmpty()) {
+            String city = places.findByKindAndNameIgnoreCase(Place.Kind.BANK, bank).map(Place::getCity).orElse(null);
+            if (city != null && !ok.contains(city.toLowerCase()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This blood bank is outside your regions");
+        }
         LocalDate start = from != null ? from : LocalDate.now();
         Long me = profiles.findByCodeIgnoreCase(who.code()).map(DonorProfile::getDonorId).orElse(-1L);
         return appointments.findByBankNameAndStatusAndScheduledAtBetween(bank, AppointmentStatus.BOOKED,
