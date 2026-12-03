@@ -6,6 +6,9 @@ import io.grpc.stub.StreamObserver;
 import net.devh.boot.grpc.server.service.GrpcService;
 import tn.bloodlink.stock.domain.BloodStock;
 import tn.bloodlink.stock.service.StockService;
+import tn.bloodlink.stock.domain.InvalidBloodTypeException;
+import tn.bloodlink.stock.domain.StockNotFoundException;
+import tn.bloodlink.stock.domain.InsufficientStockException;
 
 @GrpcService
 public class StockGrpcService extends StockServiceGrpc.StockServiceImplBase {
@@ -18,16 +21,38 @@ public class StockGrpcService extends StockServiceGrpc.StockServiceImplBase {
 
     // UNAIRE : le niveau de stock d'un groupe sanguin
     @Override
-    public void getStock(GetStockRequest request, StreamObserver<StockLevel> observer) {
-        observer.onNext(toProto(service.get(request.getBloodType())));
-        observer.onCompleted();
+    public void getStock(
+            GetStockRequest request,
+            StreamObserver<StockLevel> observer) {
+
+        try {
+            observer.onNext(toProto(service.get(request.getBloodType())));
+            observer.onCompleted();
+
+        } catch (RuntimeException e) {
+            observer.onError(toGrpcException(e));
+        }
     }
 
     // UNAIRE : applique un delta (positif = don, négatif = prélèvement)
+    // UNAIRE : applique un delta (positif = don, négatif = prélèvement)
     @Override
-    public void updateStock(UpdateStockRequest request, StreamObserver<StockLevel> observer) {
-        observer.onNext(toProto(service.update(request.getBloodType(), request.getDelta())));
-        observer.onCompleted();
+    public void updateStock(
+            UpdateStockRequest request,
+            StreamObserver<StockLevel> observer) {
+
+        try {
+            BloodStock updated = service.update(
+                    request.getBloodType(),
+                    request.getDelta()
+            );
+
+            observer.onNext(toProto(updated));
+            observer.onCompleted();
+
+        } catch (RuntimeException e) {
+            observer.onError(toGrpcException(e));
+        }
     }
 
     // SERVER STREAMING : envoie les 8 niveaux à chaque tour.
@@ -68,5 +93,30 @@ public class StockGrpcService extends StockServiceGrpc.StockServiceImplBase {
                 .setUrgent(s.isUrgent())
                 .setUpdatedAtEpoch(s.getUpdatedAt().getEpochSecond())
                 .build();
+    }
+    private RuntimeException toGrpcException(RuntimeException e) {
+
+        if (e instanceof StockNotFoundException) {
+            return Status.NOT_FOUND
+                    .withDescription(e.getMessage())
+                    .asRuntimeException();
+        }
+
+        if (e instanceof InvalidBloodTypeException) {
+            return Status.INVALID_ARGUMENT
+                    .withDescription(e.getMessage())
+                    .asRuntimeException();
+        }
+
+        if (e instanceof InsufficientStockException) {
+            return Status.FAILED_PRECONDITION
+                    .withDescription(e.getMessage())
+                    .asRuntimeException();
+        }
+
+        return Status.INTERNAL
+                .withDescription("Internal stock-service error")
+                .withCause(e)
+                .asRuntimeException();
     }
 }
