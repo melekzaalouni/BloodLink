@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Link, Route, Routes, useLocalState } from '@instinct/files';
 import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
 import { LiveMap } from './LiveMap';
+import { BankAppointments } from './BankAppointments';
 import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
@@ -865,7 +866,7 @@ function useIsManager() { const [m, setM] = useState(false); useEffect(() => { t
 
 /* ---------- Banque de sang ---------- */
 function Banque() {
-    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('stock');
+    const { t, lang } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('stock');
     const [stock, setStock] = useState<Stock[]>([]); const [stream, setStream] = useState(false); const [msg, setMsg] = useState<[Tone, string] | null>(null);
     const [reqs, setReqs] = useState<BankReq[]>([]); const [rmsg, setRmsg] = useState<[Tone, string] | null>(null);
     const refresh = () => getStocks().then(setStock);
@@ -884,8 +885,8 @@ function Banque() {
     return <>
         <div className="bl-eyebrow">{t('k_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
         <p className="bl-sub">{t('k_for', { email: a.email })}</p>
-        <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['req', t('k_tabReq')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : tab === 'req' ? <>
+        <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['req', t('k_tabReq')], ['rdv', t('ba_tab')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'rdv' ? <BankAppointments t={t} locale={LOCALE[lang]} /> : tab === 'team' ? <Team /> : tab === 'req' ? <>
         <p className="bl-sub">{t('k_intro')}</p>
         {reqs.length === 0 ? <p className="bl-muted">{t('k_reqNone')}</p> : <ul className="bl-hist">{reqs.map(r => <li key={r.id}>
             <span className="bl-bt">{t('h_n', { id: r.id })}</span><Bt t={r.bloodType} /><span style={{ flex: 1 }}>{U(t, r.units)} · {r.hospitalName}</span>
@@ -945,4 +946,4 @@ export function App() {
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;
-                }
+        }
