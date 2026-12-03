@@ -1,6 +1,6 @@
 # Données de TEST BloodLink (base donor-db)
 
-Fichiers : `seed.sql` (ajoute les données de test), `wipe.sql` (efface seulement ces données), ce guide.
+Fichiers : `seed.sql` (ajoute les données de test), `seed-cin.sql` (leur ajoute un CIN de test), `seed-appointments.sql` (rendez-vous pour essayer la validation), `wipe.sql` (efface seulement ces données), ce guide.
 Rien n'est lancé automatiquement par `docker compose up`. Tout est marqué TEST : e-mails en `@test.bloodlink.tn`, codes `H-T..`, `B-T..`, noms contenant « TEST ».
 
 ## 1. Démarrer
@@ -13,6 +13,12 @@ Rien n'est lancé automatiquement par `docker compose up`. Tout est marqué TEST
 (Si tu as changé DONOR_DB_USER / DONOR_DB_NAME dans .env, remplace `donor` et `donor_db`.) Rejouable sans doublon.
 Variables du serveur (CORS, secret, administrateur) : voir README.md, section « Ajouts du backend ».
 Pour l'espace administrateur, le serveur doit avoir BLOODLINK_ACCESS_ADMIN_PASSWORD (par exemple dans docker-compose.override.yml, jamais dans un fichier versionné).
+
+## 2 bis. CIN et rendez-vous de test
+    docker compose exec -T donor-db psql -U donor -d donor_db < scripts/test-data/seed-cin.sql
+    docker compose exec -T donor-db psql -U donor -d donor_db < scripts/test-data/seed-appointments.sql
+- `seed-cin.sql` : ajoute un CIN (10000001 à 10000006) et une date de naissance aux 6 donneurs de test, et le CIN 10000011 au docteur H-T01-S1. Après ce seed, la connexion du donneur se fait avec CIN + e-mail + mot de passe. Sans ce seed, ces comptes n'ont pas de CIN et se connectent sans (comme les anciens comptes).
+- `seed-appointments.sql` : 3 rendez-vous AUJOURD'HUI (boutons Valider / Rejeter cliquables le jour même), 1 passé (état « Manqué », plus cliquable), 1 à venir (pas encore cliquable). Les dates sont recalculées à chaque lancement.
 
 ## 3. Comptes de test
 Mots de passe : hôpitaux et docteur `TestHopital2026`, banques `TestBanque2026`, donneurs `TestDonneur2026`. Administrateur : la valeur que tu as mise dans BLOODLINK_ACCESS_ADMIN_PASSWORD.
@@ -43,6 +49,18 @@ Le seed ajoute aussi 4 demandes de sang de test et 2 demandes de compte en atten
 - Banque (B-T02) : donneurs de Tunis seulement ; toutes les banques et tous les hôpitaux.
 - Demande de compte : page de connexion, rôle Hôpital ou Banque, lien « faire une demande ». Puis lien « Administration » en bas de page : voir la demande, la valider (le code et le mot de passe provisoire s'affichent une fois), se connecter avec ce compte ; refuser une autre demande.
 - Mauvais mot de passe : message simple.
+
+## 4 bis. E-mails (connexion + confirmation de rendez-vous)
+Le serveur envoie 2 e-mails : une notice à chaque connexion, et une confirmation de rendez-vous (au donneur ET à la banque). Sans réglage, les e-mails sont seulement écrits dans les logs (`docker compose logs donor-service`) et rien ne casse. Pour un vrai envoi (exemple Gmail avec mot de passe d'application), mets dans `docker-compose.override.yml`, sous `donor-service:` `environment:` :
+
+    SPRING_MAIL_HOST: smtp.gmail.com
+    SPRING_MAIL_PORT: "587"
+    SPRING_MAIL_USERNAME: ton.adresse@gmail.com
+    SPRING_MAIL_PASSWORD: mot-de-passe-application
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+    SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+
+puis `docker compose up -d`. Ne mets jamais ces valeurs dans un fichier versionné.
 
 ## 5. Tout effacer (données de test seulement)
     docker compose exec -T donor-db psql -U donor -d donor_db < scripts/test-data/wipe.sql
