@@ -26,6 +26,13 @@ public class Donor {
 
     private LocalDate lastDonation;
 
+    /** National ID card number, 8 digits, unique. Null for donors created before this field existed. */
+    @Column(length = 8, unique = true)
+    private String cin;
+
+    /** Optional, only used to show the age to the administrator. */
+    private LocalDate birthDate;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -39,6 +46,11 @@ public class Donor {
         this.bloodType = bloodType;
         this.lastDonation = lastDonation;
     }
+
+    public String getCin() { return cin; }
+    public void setCin(String cin) { this.cin = cin; }
+    public LocalDate getBirthDate() { return birthDate; }
+    public void setBirthDate(LocalDate birthDate) { this.birthDate = birthDate; }
 
     public Long getId() {
         return id;
