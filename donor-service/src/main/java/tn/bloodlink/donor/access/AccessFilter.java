@@ -33,7 +33,8 @@ public class AccessFilter extends OncePerRequestFilter {
             Map.entry("/api/v1/access/me", Set.of("DONOR", "HOSPITAL", "BANK")),
             Map.entry("/api/v1/access/password/change", Set.of("DONOR", "HOSPITAL", "BANK")),
             Map.entry("/api/v1/bank-requests", Set.of("HOSPITAL", "BANK")),
-            Map.entry("/api/v1/bank-stock", Set.of("BANK")));
+            Map.entry("/api/v1/bank-stock", Set.of("BANK")),
+            Map.entry("/api/v1/bank-appointments", Set.of("BANK")));
 
     private final AccessToken tokens;
 
