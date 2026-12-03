@@ -40,15 +40,17 @@ public class AppointmentService {
     private final PlaceRepository places;
     private final BankStockRepository stocks;
     private final BankStockSeeder seeder;
+    private final tn.bloodlink.donor.access.NotificationService notices;
 
     public AppointmentService(AppointmentRepository appointments, DonorService donorService, AppointmentLookupRepository slots,
-            PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder) {
+            PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder, tn.bloodlink.donor.access.NotificationService notices) {
         this.appointments = appointments;
         this.donorService = donorService;
         this.slots = slots;
         this.places = places;
         this.stocks = stocks;
         this.seeder = seeder;
+        this.notices = notices;
     }
 
     @Transactional
@@ -61,7 +63,11 @@ public class AppointmentService {
             throw new ConflictException("This time slot is already booked at this blood bank");
         }
         Appointment a = new Appointment(donorId, req.bankName(), req.scheduledAt());
-        return AppointmentResponse.from(appointments.save(a));
+        Appointment saved = appointments.save(a);
+        // Confirmation e-mail to the donor and to the bank (fire-and-forget: never blocks the booking).
+        String bankEmail = places.findByKindAndNameIgnoreCase(Place.Kind.BANK, req.bankName()).map(Place::getContactEmail).orElse(null);
+        notices.appointmentBooked(donor.getEmail(), donor.getFullName(), donor.getCin(), bankEmail, req.bankName(), req.scheduledAt());
+        return AppointmentResponse.from(saved);
     }
 
     /** V7 : déplacer un rendez-vous (autre jour/heure, éventuellement autre banque). */
