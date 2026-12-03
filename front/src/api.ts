@@ -359,3 +359,20 @@ export const teamApprove = (code: string) => acc('POST', `/api/v1/staff/${encode
 export const teamList = () => acc('GET', '/api/v1/staff');
 export const teamInvite = (name: string, email: string) => acc('POST', '/api/v1/staff', { name, email });
 export const teamRevoke = (code: string) => acc('DELETE', '/api/v1/staff/' + encodeURIComponent(code));
+
+// Rendez-vous de la banque + validation (donor-service, /api/v1/bank-appointments). Mode demo : données fictives en mémoire.
+export type BankAppt = { id: number; scheduledAt: string; donorName: string; bloodType: string; state: string; canValidate: boolean };
+const demoAppts: BankAppt[] = (() => { const d = (n: number, h: number) => { const x = new Date(); x.setDate(x.getDate() + n); x.setHours(h, 0, 0, 0); const p = (v: number) => String(v).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}T${p(x.getHours())}:00:00`; };
+    return [{ id: 1, scheduledAt: d(-2, 9), donorName: 'Amine Ben Salah', bloodType: 'A+', state: 'TO_VALIDATE', canValidate: true }, { id: 2, scheduledAt: d(-1, 10), donorName: 'Sarra Trabelsi', bloodType: 'O+', state: 'TO_VALIDATE', canValidate: true }, { id: 3, scheduledAt: d(2, 9), donorName: 'Yassine Jlassi', bloodType: 'B+', state: 'UPCOMING', canValidate: false }]; })();
+export async function listBankAppointments(): Promise<BankAppt[]> {
+    if (isLive) { const r = await acc('GET', '/api/v1/bank-appointments'); return r.status === 200 && Array.isArray(r.body) ? r.body : []; }
+    await wait(120); return demoAppts.map(a => ({ ...a }));
+}
+export async function validateBankAppointment(id: number, donorName: string, present: boolean): Promise<{ ok: boolean; status: number; note?: string }> {
+    if (isLive) { const r = await acc('POST', '/api/v1/bank-appointments/' + id + '/validate', { donorName, present }); return { ok: r.status === 200, status: r.status, note: r.body?.message }; }
+    await wait(150); const a = demoAppts.find(x => x.id === id);
+    if (!a) return { ok: false, status: 404 };
+    if (a.donorName.trim().toLowerCase() !== donorName.trim().toLowerCase()) return { ok: false, status: 422 };
+    if (present) { const s = db.stock.find(s => s.bloodType === a.bloodType); if (s) s.units += 1; }
+    a.state = present ? 'PRESENT' : 'ABSENT'; a.canValidate = false; return { ok: true, status: 200 };
+}
