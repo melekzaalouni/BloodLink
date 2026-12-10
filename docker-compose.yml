@@ -1,109 +1,151 @@
-﻿name: bloodlink
+
+name: bloodlink
 
 services:
-  hospital-db:
+  # ---------- BASES DE DONNEES ----------
+
+  donor-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${HOSPITAL_DB_NAME}
-      POSTGRES_USER: ${HOSPITAL_DB_USER}
-      POSTGRES_PASSWORD: ${HOSPITAL_DB_PASSWORD:?copiez .env.example en .env}
+      POSTGRES_DB: ${DONOR_DB_NAME:-donor_db}
+      POSTGRES_USER: ${DONOR_DB_USER:-donor}
+      POSTGRES_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
     volumes:
-      - hospital_data:/var/lib/postgresql/data
-    networks: [bloodlink-net]
+      - donor-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${HOSPITAL_DB_USER} -d ${HOSPITAL_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DONOR_DB_USER:-donor} -d ${DONOR_DB_NAME:-donor_db}"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 10
 
   stock-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${STOCK_DB_NAME}
-      POSTGRES_USER: ${STOCK_DB_USER}
-      POSTGRES_PASSWORD: ${STOCK_DB_PASSWORD:?copiez .env.example en .env}
+      POSTGRES_DB: ${STOCK_DB_NAME:-stock_db}
+      POSTGRES_USER: ${STOCK_DB_USER:-stock}
+      POSTGRES_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     volumes:
-      - stock_data:/var/lib/postgresql/data
-    networks: [bloodlink-net]
+      - stock-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${STOCK_DB_USER} -d ${STOCK_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${STOCK_DB_USER:-stock} -d ${STOCK_DB_NAME:-stock_db}"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 10
 
-  donor-db:
+  hospital-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${DONOR_DB_NAME}
-      POSTGRES_USER: ${DONOR_DB_USER}
-      POSTGRES_PASSWORD: ${DONOR_DB_PASSWORD:?copiez .env.example en .env}
+      POSTGRES_DB: ${HOSPITAL_DB_NAME:-hospital_db}
+      POSTGRES_USER: ${HOSPITAL_DB_USER:-hospital}
+      POSTGRES_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
     volumes:
-      - donor_data:/var/lib/postgresql/data
-    networks: [bloodlink-net]
+      - hospital-db-data:/var/lib/postgresql/data
+    networks:
+      - bloodlink-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DONOR_DB_USER} -d ${DONOR_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${HOSPITAL_DB_USER:-hospital} -d ${HOSPITAL_DB_NAME:-hospital_db}"]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 10
+
+  # ---------- SERVICES ----------
 
   stock-service:
     build: ./stock-service
-    environment:
-      HTTP_PORT: 8082
-      GRPC_PORT: 9090
-      DB_URL: jdbc:postgresql://stock-db:5432/${STOCK_DB_NAME}
-      DB_USER: ${STOCK_DB_USER}
-      DB_PASSWORD: ${STOCK_DB_PASSWORD}
     depends_on:
       stock-db:
         condition: service_healthy
-    networks: [bloodlink-net]
+    environment:
+      HTTP_PORT: 8082
+      GRPC_PORT: 9090
+      DB_URL: jdbc:postgresql://stock-db:5432/${STOCK_DB_NAME:-stock_db}
+      DB_USER: ${STOCK_DB_USER:-stock}
+      DB_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     ports:
-      - "8082:8082"
       - "9090:9090"
+      
+    networks:
+      - bloodlink-net
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
       interval: 10s
-      timeout: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  hospital-service:
+    build: ./hospital-service
+    depends_on:
+      hospital-db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8083
+      DB_URL: jdbc:postgresql://hospital-db:5432/${HOSPITAL_DB_NAME:-hospital_db}
+      DB_USER: ${HOSPITAL_DB_USER:-hospital}
+      DB_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
+    ports:
+      - "8083:8083"
+    networks:
+      - bloodlink-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
       retries: 10
       start_period: 40s
 
   donor-service:
     build: ./donor-service
-    environment:
-      SERVER_PORT: 8081
-      DB_URL: jdbc:postgresql://donor-db:5432/${DONOR_DB_NAME}
-      DB_USER: ${DONOR_DB_USER}
-      DB_PASSWORD: ${DONOR_DB_PASSWORD}
-      STOCK_GRPC_ADDRESS: static://stock-service:9090
-      HOSPITAL_URL: http://hospital-service:8083/ws
     depends_on:
       donor-db:
         condition: service_healthy
       stock-service:
         condition: service_healthy
-    networks: [bloodlink-net]
-    ports:
-      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://donor-db:5432/${DONOR_DB_NAME:-donor_db}
+      DB_USER: ${DONOR_DB_USER:-donor}
+      DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
+      STOCK_GRPC_ADDRESS: static://stock-service:9090
+      HOSPITAL_URL: http://hospital-service:8083/ws
+   
+    networks:
+      - bloodlink-net
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
       interval: 10s
-      timeout: 3s
+      timeout: 5s
       retries: 10
       start_period: 40s
 
-  # À activer lorsque le service Hospital sera prêt
-  # hospital-service:
-  #   build: ./hospital-service
-
-  # api-gateway:
-  #   build: ./api-gateway
+  api-gateway:
+    build: ./api-gateway
+    depends_on:
+      donor-service:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DONOR_SERVICE_URL: http://donor-service:8081
+    ports:
+      - "8080:8080"
+    networks:
+      - bloodlink-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
 
 networks:
   bloodlink-net:
     driver: bridge
 
 volumes:
-  hospital_data:
-  stock_data:
-  donor_data:
+  donor-db-data:
+  stock-db-data:
+  hospital-db-data:

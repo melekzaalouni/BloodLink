@@ -47,4 +47,24 @@ public class AppointmentController {
     public List<AppointmentResponse> list(@PathVariable Long donorId) {
         return service.list(donorId);
     }
+
+    @PutMapping("/{appointmentId}")
+    @Operation(summary = "Move an appointment to another slot (v7)")
+    @ApiResponse(responseCode = "200", description = "Appointment moved")
+    @ApiResponse(responseCode = "400", description = "Validation failed")
+    @ApiResponse(responseCode = "404", description = "Donor or appointment not found")
+    @ApiResponse(responseCode = "409", description = "Slot already booked")
+    @ApiResponse(responseCode = "422", description = "Cancelled appointment, 56-day rule, or stock sufficient at this bank")
+    public AppointmentResponse reschedule(@PathVariable Long donorId, @PathVariable Long appointmentId,
+            @Valid @RequestBody AppointmentRequest request) {
+        return service.reschedule(donorId, appointmentId, request);
+    }
+
+    @PostMapping("/{appointmentId}/cancel")
+    @Operation(summary = "Cancel an appointment (v7): the slot becomes free again")
+    @ApiResponse(responseCode = "200", description = "Appointment cancelled")
+    @ApiResponse(responseCode = "404", description = "Donor or appointment not found")
+    public AppointmentResponse cancel(@PathVariable Long donorId, @PathVariable Long appointmentId) {
+        return service.cancel(donorId, appointmentId);
+    }
 }
