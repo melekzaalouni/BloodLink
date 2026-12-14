@@ -40,7 +40,17 @@ echo "=========================================="
 echo "             TESTS REST"
 echo "=========================================="
 
-EMAIL="bloodlink.test.$(date +%s)@example.com"
+# Only run with a local sandbox database and outbound mail disabled.
+EMAIL="bloodlink.test.$(date +%s)@example.test"
+PASSWORD="LocalSyntheticFixture123"
+CIN=$((10000000 + RANDOM * 100 + RANDOM % 100))
+
+login_donor() {
+    local email="$1" cin="$2"
+    curl -fsS -H "Content-Type: application/json" \
+        -d "$(jq -nc --arg email "$email" --arg cin "$cin" --arg pass "$PASSWORD" '{role:"DONOR",email:$email,cin:$cin,password:$pass}')" \
+        "$REST/access/login" | jq -er .token
+}
 
 DONOR_JSON=$(cat <<EOF
 {
@@ -48,7 +58,10 @@ DONOR_JSON=$(cat <<EOF
   "email": "$EMAIL",
   "phone": "+21612345678",
   "bloodType": "O+",
-  "lastDonation": "2026-01-15"
+  "lastDonation": "2026-01-15",
+  "city": "Monastir",
+  "cin": "$CIN",
+  "password": "$PASSWORD"
 }
 EOF
 )
@@ -69,6 +82,7 @@ if [ -z "$DONOR_ID" ]; then
 fi
 
 echo "    Donor ID: $DONOR_ID"
+TOKEN=$(login_donor "$EMAIL" "$CIN") || exit 1
 
 # 1.2 Email dupliqué : 409
 HTTP=$(curl -sS -o /tmp/bloodlink-duplicate.json -w "%{http_code}" \
@@ -96,37 +110,42 @@ check_status "Données invalides" 400 "$HTTP"
 
 # 1.4 Lecture donneur : 200
 HTTP=$(curl -sS -o /tmp/bloodlink-read.json -w "%{http_code}" \
-    "$REST/donors/$DONOR_ID")
+    -H "Authorization: Bearer $TOKEN" "$REST/donors/$DONOR_ID")
 
 check_status "Lecture donneur" 200 "$HTTP"
 
-# 1.5 Liste donneurs : 200
+# 1.5 Liste privée : 401 sans authentification
 HTTP=$(curl -sS -o /tmp/bloodlink-list.json -w "%{http_code}" \
     "$REST/donors")
 
-check_status "Liste donneurs" 200 "$HTTP"
+check_status "Liste donneurs privée" 401 "$HTTP"
 
-# 1.6 ID inexistant : 404
+# 1.6 Un autre identifiant n’est pas accessible (403)
 HTTP=$(curl -sS -o /tmp/bloodlink-not-found.json -w "%{http_code}" \
-    "$REST/donors/99999999")
+    -H "Authorization: Bearer $TOKEN" "$REST/donors/99999999")
 
-check_status "Donneur inexistant" 404 "$HTTP"
+check_status "Accès au dossier d’un autre donneur refusé" 403 "$HTTP"
 
 # 1.7 Rendez-vous valide : 201
-APPOINTMENT_JSON='{
+APPOINTMENT_DATE=$(date -d "+3 days" +%Y-%m-%d)
+APPOINTMENT_JSON=$(cat <<EOF
+{
   "bankName": "Blood Bank Monastir",
-  "scheduledAt": "2026-12-15T10:00:00"
-}'
+  "scheduledAt": "${APPOINTMENT_DATE}T10:00:00"
+}
+EOF
+)
 
 HTTP=$(curl -sS -o /tmp/bloodlink-appointment.json -w "%{http_code}" \
     -H "Content-Type: application/json" \
-    -d "$APPOINTMENT_JSON" \
+    -H "Authorization: Bearer $TOKEN" -d "$APPOINTMENT_JSON" \
     "$REST/donors/$DONOR_ID/appointments")
 
 check_status "Rendez-vous valide" 201 "$HTTP"
 
 # 1.8 Créer un second donneur pour tester R3
-EMAIL_R3="bloodlink.r3.$(date +%s)@example.com"
+EMAIL_R3="bloodlink.r3.$(date +%s)@example.test"
+CIN_R3=$((CIN + 1))
 R3_LAST_DONATION=$(date +%Y-%m-%d)
 R3_TOO_SOON_DATE=$(date -d "+30 days" +%Y-%m-%d)
 
@@ -136,7 +155,10 @@ R3_JSON=$(cat <<EOF
   "email": "$EMAIL_R3",
   "phone": "+21698765432",
   "bloodType": "A+",
-  "lastDonation": "$R3_LAST_DONATION"
+  "lastDonation": "$R3_LAST_DONATION",
+  "city": "Monastir",
+  "cin": "$CIN_R3",
+  "password": "$PASSWORD"
 }
 EOF
 )
@@ -151,6 +173,7 @@ check_status "Création donneur test R3" 201 "$HTTP"
 R3_ID=$(grep -o '"id":[0-9]*' /tmp/bloodlink-r3-donor.json | cut -d: -f2)
 
 if [ -n "$R3_ID" ]; then
+    TOKEN_R3=$(login_donor "$EMAIL_R3" "$CIN_R3") || exit 1
     # Rendez-vous 30 jours après le dernier don : R3 doit refuser
     TOO_SOON=$(cat <<EOF
 {
@@ -162,7 +185,7 @@ EOF
 
     HTTP=$(curl -sS -o /tmp/bloodlink-r3.json -w "%{http_code}" \
         -H "Content-Type: application/json" \
-        -d "$TOO_SOON" \
+        -H "Authorization: Bearer $TOKEN_R3" -d "$TOO_SOON" \
         "$REST/donors/$R3_ID/appointments")
 
     check_status "R3 - délai inférieur à 56 jours" 422 "$HTTP"

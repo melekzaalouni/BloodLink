@@ -1,6 +1,8 @@
 package tn.bloodlink.donor.access;
 
-/** Sends the new password by e-mail. The default implementation does NOT send (see LoggingMailPort). */
+/** Sends account notifications by e-mail. The default implementation does NOT send (see LoggingMailPort). */
 public interface MailPort {
+    default boolean isAvailable() { return true; }
+
     void send(String to, String subject, String body);
 }

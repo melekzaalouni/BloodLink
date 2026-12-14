@@ -1,5 +1,6 @@
 package tn.bloodlink.donor.access;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,12 +29,13 @@ public class StaffSignupController {
     private final WorkCodePolicy workCodes;
     private final DonorLookupRepository donorRepo;
     private final NotificationService notices;
+    private final AuthRateLimits limits;
     @Value("${bloodlink.access.cin-required:true}")
     private boolean cinRequired;
 
     public StaffSignupController(PlaceRepository places, StaffMemberRepository staff, CredentialRepository credentials, PasswordHasher hasher, AccountService accounts, WorkCodePolicy workCodes, DonorLookupRepository donorRepo,
-            NotificationService notices, @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
-        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.donorRepo = donorRepo; this.notices = notices; this.autoApprove = autoApprove;
+            NotificationService notices, AuthRateLimits limits, @Value("${bloodlink.access.staff-auto-approve:false}") boolean autoApprove) {
+        this.places = places; this.staff = staff; this.credentials = credentials; this.hasher = hasher; this.accounts = accounts; this.workCodes = workCodes; this.donorRepo = donorRepo; this.notices = notices; this.autoApprove = autoApprove; this.limits = limits;
     }
 
     /** Names and cities of the validated institutions, so a person can pick theirs. No e-mail, no contact. */
@@ -45,7 +47,8 @@ public class StaffSignupController {
     @PostMapping("/staff-signup")
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    public Map<String, String> signup(@RequestBody Signup s) {
+    public Map<String, String> signup(@RequestBody Signup s, HttpServletRequest request) {
+        limits.require("staff-signup", request.getRemoteAddr(), 30, 60_000);
         if (s == null) throw bad("form is required");
         Place.Kind kind = kind(s.kind());
         String name = s.name() == null ? "" : s.name().strip(), email = s.email() == null ? "" : s.email().strip(), pw = s.password() == null ? "" : s.password();

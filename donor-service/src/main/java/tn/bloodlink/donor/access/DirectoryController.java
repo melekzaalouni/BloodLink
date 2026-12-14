@@ -15,7 +15,7 @@ import tn.bloodlink.donor.domain.Donor;
 @RestController
 @RequestMapping("/api/v1/directory")
 public class DirectoryController {
-    public record DonorView(String fullName, String bloodType, String city, java.time.LocalDate lastDonation, String cin) { }
+    public record DonorView(String fullName, String bloodType, String city, java.time.LocalDate lastDonation) { }
     public record PlaceView(String code, String name, String city) { }
 
     private final DonorLookupRepository donors;
@@ -29,13 +29,12 @@ public class DirectoryController {
         this.donorRegions = donorRegions; this.donors = donors; this.profiles = profiles; this.places = places; this.accounts = accounts;
     }
 
-    /** No e-mail or phone is returned. */
-    /** A hospital or a blood bank sees only the donors of its own city/region. */
+    /** A hospital or blood bank sees its own region, without e-mail, phone, CIN or birth date. */
     @GetMapping("/donors")
     public List<DonorView> donors(@RequestAttribute("access.claims") AccessToken.Claims who) {
         String region = regionOf(who);
         return donors.findAll().stream().map((Donor d) -> new DonorView(d.getFullName(), d.getBloodType(),
-                profiles.findByDonorId(d.getId()).map(DonorProfile::getCity).orElse(null), d.getLastDonation(), d.getCin()))
+                profiles.findByDonorId(d.getId()).map(DonorProfile::getCity).orElse(null), d.getLastDonation()))
                 .filter(v -> region == null || region.equalsIgnoreCase(v.city())).toList();
     }
 

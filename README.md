@@ -33,7 +33,7 @@ Consulter la [fiche d'architecture](docs/architecture.md) et le [budget de timeo
 | Stock Service | gRPC / Spring Boot | 9090 |
 | Hospital Service | SOAP / Spring WS | 8083 |
 
-Le gateway route `/api/v1/**` et la documentation Swagger vers le Donor Service. Le Stock Service et le Hospital Service sont appelés par le Donor Service sur le réseau Docker interne (gRPC et SOAP) ; ils ne passent pas par le gateway.
+Le gateway route `/api/v1/**` et la documentation Swagger vers le Donor Service. Le parcours web actuel utilise encore `/bank-stock` et `/bank-requests` dans Donor Service. Les services gRPC et SOAP fonctionnent séparément pour les démonstrations et ne sont pas appelés par le Donor Service. Voir [plan de raccordement](docs/service-integration-plan.md).
 
 ### Bases de données
 
@@ -102,17 +102,18 @@ Des scripts de démonstration sont dans `scripts/` (`grpc-demo.sh`, `grpc-demo.p
 
 Toutes les routes sont sous `/api/v1`. Opérations de base :
 
-| Méthode | URI |
-|---|---|
-| POST | `/api/v1/donors` |
-| GET | `/api/v1/donors` |
-| GET | `/api/v1/donors/{id}` |
-| PUT | `/api/v1/donors/{id}` |
-| DELETE | `/api/v1/donors/{id}` |
-| POST | `/api/v1/donors/{id}/appointments` |
-| GET | `/api/v1/donors/{id}/appointments` |
-| PUT | `/api/v1/donors/{id}/appointments/{appointmentId}` |
-| POST | `/api/v1/donors/{id}/appointments/{appointmentId}/cancel` |
+| Méthode | URI | Accès |
+|---|---|---|
+| POST | `/api/v1/donors` | Public : inscription avec ville et mot de passe, réponse `id`, `code`, `city`. |
+| GET | `/api/v1/donors` | Administrateur. |
+| GET | `/api/v1/donors/{id}` | Propriétaire ou administrateur. |
+| PUT | `/api/v1/donors/{id}` | Propriétaire ; l'adresse de connexion se change via `/api/v1/access/me`. |
+| DELETE | `/api/v1/donors/{id}` | Administrateur ; refus s'il existe des rendez-vous. |
+| POST, GET | `/api/v1/donors/{id}/appointments` | Propriétaire ; créer ou consulter. |
+| PUT | `/api/v1/donors/{id}/appointments/{appointmentId}` | Propriétaire ; déplacer. |
+| POST | `/api/v1/donors/{id}/appointments/{appointmentId}/cancel` | Propriétaire ; annuler. |
+
+Les routes protégées exigent `Authorization: Bearer <token>`. L'inscription créée avec le nouveau `POST /api/v1/donors` remplace le flux en deux appels. Les anciennes fiches sans profil ne peuvent pas être associées par le public : elles doivent être traitées séparément après vérification de leur propriétaire.
 
 ### Règles métier
 
@@ -138,23 +139,24 @@ Le module `access` (`donor-service/src/main/java/tn/bloodlink/donor/access/`) aj
 ### Connexion et profil
 
 - `POST /access/login` : e-mail et mot de passe (le rôle est précisé ; le code d'un établissement reste accepté) ; rend un jeton.
-- `POST /access/donor-profiles` : un donneur crée son profil avec une ville et un mot de passe de 8 caractères au moins.
-- `GET/PUT /access/me` : profil (nom, e-mail, téléphone, ville).
-- `POST /access/password/forgot` et `/access/password/change` : mot de passe oublié et changement.
+- `POST /api/v1/donors` : crée en une transaction le donneur, son profil et son mot de passe (8 à 72 caractères).
+- `GET/PUT /access/me` : profil (nom, e-mail, téléphone, ville). Une nouvelle adresse e-mail exige `currentPassword`.
+- `POST /access/password/forgot` répond toujours `202` pour les demandes valides, sans changer le mot de passe. Si le compte existe et que l'envoi est configuré, un lien valable 30 minutes est envoyé. `POST /access/password/reset` (`token`, `next`) utilise le lien une seule fois. Après réinitialisation ou changement par `/access/password/change`, reconnectez-vous : les anciennes sessions ne sont plus valides.
+- Les essais de connexion et de récupération sont limités par compte et par client apparent. Les limites sont propres à chaque instance et le proxy peut regrouper plusieurs utilisateurs sous une seule adresse. Pour plusieurs instances, ajouter une limite partagée à l'entrée.
 - `POST /access/admin/login` : connexion de l'administrateur.
 
 ### Comptes d'établissement et vérification
 
 1. **Demande de compte** (publique, `POST /access/requests`) : un hôpital ou une banque remplit un formulaire (nom, ville, responsable, e-mail professionnel, numéro d'agrément, mot de passe de 8 à 72 caractères). La demande est « en attente » et ne donne accès à aucune donnée.
 2. **Validation** par l'administrateur (`/admin/requests/{id}/approve` ou `/reject`). Le compte est créé avec un code (`H-2001`, `B-2001`, ...) ; le responsable se connecte avec son e-mail et le mot de passe qu'il a choisi. (Une ancienne demande sans mot de passe reçoit encore un mot de passe provisoire.)
-3. **Code de travail** : chaque établissement reçoit un code de la forme `W-XXXXXXXX`, visible par son responsable dans « Mon équipe ».
+3. **Code de travail** : chaque établissement reçoit un code de 8 caractères, sans préfixe, visible par son responsable dans « Mon équipe ».
 
 ### Équipe de l'établissement
 
-- Un médecin ou gestionnaire crée lui-même son compte (`POST /access/staff-signup`) en choisissant un établissement validé (`GET /access/institutions?kind=HOSPITAL|BANK`, qui ne renvoie que code, nom et ville).
+- Un médecin ou gestionnaire crée lui-même son compte (`POST /access/staff-signup`) en choisissant un établissement validé (`GET /access/institutions?kind=HOSPITAL|BANK`, qui ne renvoie que code, nom et ville) et en fournissant le code de travail de cet établissement.
 - Le compte reste **en attente** tant que l'établissement (onglet « Mon équipe », `/staff`) ou l'administrateur ne l'a pas validé (`/admin/staff/{code}/approve`). Le responsable peut aussi retirer un accès.
 - Jusqu'à 50 comptes par établissement. L'e-mail doit être unique parmi les établissements, le personnel et les demandes en attente.
-- Pour activer les comptes sans validation : `BLOODLINK_ACCESS_STAFF_AUTO_APPROVE=true` (déconseillé : n'importe qui verrait les donneurs de la ville de l'établissement).
+- Pour activer les comptes sans validation : `BLOODLINK_ACCESS_STAFF_AUTO_APPROVE=true` (déconseillé : garder une validation humaine même si le code est correct).
 
 ### Annuaire par région
 
@@ -202,18 +204,28 @@ Voir aussi [README-access-module.md](README-access-module.md) pour l'historique 
 
 Voir `.env.example` : `DONOR_DB_*`, `STOCK_DB_*`, `HOSPITAL_DB_*` (nom, utilisateur, mot de passe). Le fichier `.env` ne doit jamais être versionné.
 
+### API Gateway et réinitialisation (`.env`)
+
+- `BLOODLINK_ACCESS_ALLOWED_ORIGINS` : liste des origines CORS exactes, séparées par des virgules, sans chemin ni `/` final. Par défaut, les deux origines locales du serveur Vite sont permises.
+- `BLOODLINK_ACCESS_RESET_FRONTEND_URL` : URL du front qui reçoit le lien (avec le chemin du site s'il en a un, sans `#` ni `?`). HTTPS hors développement local. Vide : pas d'envoi de lien. Configurer aussi SMTP dans Donor Service.
+
 ### Donor Service (module `access`, à placer dans `docker-compose.override.yml`)
 
 | Variable | Rôle |
 |---|---|
 | `BLOODLINK_ACCESS_SECRET` | Secret des jetons (long et aléatoire, 32 caractères au moins). Sans lui, un secret aléatoire est créé à chaque démarrage et les connexions sont perdues au redémarrage. |
-| `BLOODLINK_ACCESS_ALLOWED_ORIGINS` | Adresse(s) du site autorisées par CORS, sans `/` final, séparées par des virgules. Vide = aucun site externe. |
 | `BLOODLINK_ACCESS_ADMIN_EMAIL` | E-mail de l'administrateur. S'il est absent, seul le mot de passe est vérifié. |
 | `BLOODLINK_ACCESS_ADMIN_PASSWORD` | Mot de passe de l'administrateur (8 caractères au moins). Sans lui, l'espace administrateur est désactivé. |
 | `BLOODLINK_ACCESS_PLACES_FILE` | Chemin du CSV des hôpitaux et banques à charger au démarrage. |
 | `BLOODLINK_ACCESS_STAFF_AUTO_APPROVE` | `true` pour activer les comptes du personnel sans validation (défaut : `false`). |
 | `BLOODLINK_ACCESS_TTL_SECONDS` | Durée de vie des jetons en secondes (défaut : 28800, soit 8 h). |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | E-mail réel (optionnel). Sans `SPRING_MAIL_HOST`, rien n'est envoyé (journal seulement). |
+
+### Avant d'activer ces changements sur une instance existante
+
+- Mettre à jour le front et le backend ensemble : l'inscription et la récupération utilisent le nouveau contrat REST. Demander aux utilisateurs de se reconnecter après le changement de format des jetons.
+- En environnement de test, sauvegarder la base et vérifier l'ajout des colonnes de récupération par Hibernate, puis faire un essai avec une adresse de test et SMTP. Sans les deux réglages (SMTP et URL du front), aucun lien n'est envoyé.
+- Vérifier séparément les anciens dossiers sans compte. Ne pas les rattacher avec un identifiant seul. L'accès aux rendez-vous et le traitement des données historiques conservent leurs règles de rôle.
 
 ## Tests
 
@@ -256,7 +268,7 @@ Des scripts SQL de données de test (`seed.sql`) et de nettoyage (`wipe.sql`) so
 
 ## Site web (front)
 
-Le site est dans `front/` (code source React/Vite) et son build prêt à publier est dans `docs/` (copie de `front/docs/`). Il existe en français, anglais et arabe, avec 3 thèmes. Il ne contient aucune donnée d'exemple : aucun faux compte, rendez-vous ou demande. Carte : tuiles OpenStreetMap (internet requis), sinon contour simple.
+Le site est dans `front/` (code source React/Vite) et son build prêt à publier est dans `docs/` (seule copie versionnée). Il existe en français, anglais et arabe, avec 3 thèmes. Il ne contient aucune donnée d'exemple : aucun faux compte, rendez-vous ou demande. Carte : tuiles OpenStreetMap (internet requis), sinon contour simple.
 
 Voir aussi `front/README.md`.
 
@@ -268,17 +280,17 @@ npm install
 npm run dev
 ```
 
-Pour mettre à jour le site publié : `npm run build`, puis copier `dist/` dans `docs/` (et `front/docs/`).
+Pour préparer une mise à jour à tester avant publication : `npm run build`, puis copier `dist/` dans `docs/` sans supprimer la documentation.
 
 ### Relier le site au backend
 
-Le site a besoin de l'adresse **publique** (https) du backend. Modifier `front/public/config.js`, `docs/config.js` et `front/docs/config.js` :
+Le site a besoin de l'adresse **publique** (https) du backend. Modifier `front/public/config.js`, puis reconstruire le site :
 
 ```js
 window.BLOODLINK_API = "https://adresse-du-serveur";
 ```
 
-Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site GitHub Pages ne peut pas joindre un serveur sur `localhost` pour les autres visiteurs. Sur le serveur, définir `BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io`.
+Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne. Un site GitHub Pages ne peut pas joindre un serveur sur `localhost` pour les autres visiteurs. Configurer `BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io` pour le gateway. Pour les liens de récupération, configurer `BLOODLINK_ACCESS_RESET_FRONTEND_URL=https://melekzaalouni.github.io/BloodLink/` et SMTP.
 
 ### Publier avec GitHub Pages
 
@@ -301,7 +313,7 @@ Le dossier `docs/` contient aussi les documents du projet à côté du site cons
 
 ## Limites connues
 
-- Le site utilise le stock REST du Donor Service ; le gRPC du Stock Service n'est pas utilisé par le site.
+- Le site utilise le stock et les demandes REST du Donor Service. Le gRPC et le SOAP ne sont pas encore raccordés à ce parcours. Le [plan de raccordement](docs/service-integration-plan.md) décrit les contrats, la migration et les tests à prévoir.
 - Aucune donnée d'exemple n'est chargée : les hôpitaux et banques viennent du CSV, les donneurs, rendez-vous et demandes de l'usage réel.
 - Le numéro d'agrément d'un établissement est vérifié par l'administrateur, pas par le programme. Pas de captcha sur le formulaire public (200 demandes en attente au maximum).
 - Les statistiques sont calculées en mémoire : adaptées à un petit volume.

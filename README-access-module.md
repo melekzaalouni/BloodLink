@@ -16,16 +16,16 @@ git push -u origin bloodlink-backend-additions
 ```
 
 ## Routes ajoutées (toutes sous `/api/v1`, déjà routées par le gateway `Path=/api/v1/**`)
-- `POST /access/login` (rôle, code, e-mail, mot de passe) -> jeton. `POST /access/donor-profiles` (donneur : ville + mot de passe de 8 caractères au moins, rend le code personnel).
-- `GET/PUT /access/me` (nom, e-mail, téléphone, ville ; rend aussi `donorId`). `POST /access/password/forgot` et `/change`.
+- `POST /access/login` (rôle, code, e-mail, mot de passe) -> jeton. `POST /donors` crée le donneur et son profil ensemble (ville et mot de passe, renvoie l’identifiant et le code).
+- `GET/PUT /access/me` (nom, e-mail, téléphone, ville ; rend aussi `donorId`). `POST /access/password/forgot` envoie un lien, `/reset` change le mot de passe avec un lien valide, `/change` le change après contrôle du mot de passe courant.
 - `GET /directory/donors` : un hôpital ou une banque ne voit que les donneurs de sa ville (région = ville). `GET /directory/banks` : toutes les banques de Tunisie (donneur, hôpital, banque). `GET /directory/hospitals` : banque seulement (403 pour un hôpital).
 - `GET /open-requests` (donneur : demandes ouvertes que son groupe peut donner, avec la ville de l'hôpital). `GET /slots?bank=...` (créneaux pris, sans identité).
 
 ## Réglages (variables d'environnement)
 - `BLOODLINK_ACCESS_SECRET` : secret des jetons (long, aléatoire). Sans lui, un secret aléatoire est créé à chaque démarrage.
-- `BLOODLINK_ACCESS_ALLOWED_ORIGINS` : adresse du site, par exemple `https://TON-NOM.github.io` (sans `/` final). Vide = aucun site externe autorisé.
+- `BLOODLINK_ACCESS_ALLOWED_ORIGINS` : adresse du site, par exemple `https://TON-NOM.github.io` (sans `/` final). Configurer cette variable sur le gateway ; les origines locales sont permises par défaut.
 - `BLOODLINK_ACCESS_PLACES_FILE` : chemin d'un CSV (modèle : `places-template.csv`) avec **tes vrais** hôpitaux et banques. Chargé au démarrage, sans rien modifier d'existant. Ne pas versionner ce fichier rempli (mots de passe initiaux).
-- E-mail réel (après le patch) : `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`. Sans `SPRING_MAIL_HOST`, « mot de passe oublié » ne change rien et n'envoie rien (journal seulement).
+- E-mail réel : `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`. Configurer aussi `BLOODLINK_ACCESS_RESET_FRONTEND_URL` pour recevoir un lien de 30 minutes. Sans SMTP, aucun e-mail n’est envoyé. Demander un lien ne modifie jamais le mot de passe.
 
 ## Ce qui n'existe pas encore (à savoir)
 - Le stock des banques a maintenant des routes REST dans donor-service (`/bank-stock`, voir la section v6) : la banque gère son stock réel et l'hôpital le consulte. Le gRPC de stock-service n'est pas utilisé par le site.
@@ -59,7 +59,7 @@ Calcul en mémoire : adapté à un petit volume. Test : `StatsIT`.
 
 **Région** (= la ville de l'établissement) : un hôpital, une banque, et leurs médecins/gestionnaires, voient les donneurs, **tous les hôpitaux et toutes les banques de leur région** (`GET /directory/hospitals` et `/directory/banks`, filtrés par le serveur). Un donneur voit toujours toutes les banques.
 
-**Code de travail** : chaque établissement a un code (ex. `W-7KQ2M9XD`), créé à la validation (ou au chargement du CSV, ou au démarrage pour les établissements existants). Le responsable le voit dans « Mon équipe » (`GET /access/me`, champ `workCode`, jamais pour un médecin) et le transmet à son personnel. **Règle v6** : à l'inscription (`POST /access/staff-signup`), la seule contrainte est une chaîne d'exactement 8 caractères ; il n'y a plus de comparaison avec le code de l'établissement ni de blocage après des essais faux. La règle est dans `SharedWorkCodePolicy`.
+**Code de travail** : chaque établissement a un code (ex. `7KQ2M9XD`), créé à la validation (ou au chargement du CSV, ou au démarrage pour les établissements existants). Le responsable le voit dans « Mon équipe » (`GET /access/me`, champ `workCode`, jamais pour un médecin) et le transmet à son personnel. À l’inscription (`POST /access/staff-signup`), le code doit être celui de l’établissement sélectionné. Après cinq codes erronés dans la minute, les nouvelles tentatives pour cet établissement attendent la fin de la fenêtre. La règle est dans `SharedWorkCodePolicy`.
 La colonne `places.work_code` est ajoutée automatiquement au démarrage.
 
 ## Demandes hôpital -> banque de sang (v6)

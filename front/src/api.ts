@@ -144,7 +144,11 @@ async function demo(method: string, path: string, body?: any): Promise<Res> {
 async function live(method: string, path: string, body?: any): Promise<Res> {
     const t0 = performance.now();
     try {
-        const r = await fetch(cfg.base.replace(/\/$/, '') + path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+        const headers: Record<string, string> = {};
+        if (body) headers['Content-Type'] = 'application/json';
+        const token = tok();
+        if (token && !(method === 'POST' && path === '/api/v1/donors')) headers.Authorization = `Bearer ${token}`;
+        const r = await fetch(cfg.base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
         let b: any; try { b = await r.json(); } catch { /* no body */ }
         let fields: Record<string, string> | undefined;
         if (r.status === 400 && Array.isArray(b?.details)) { fields = {}; b.details.forEach((x: string) => { const k = String(x).split(' : ')[0].trim(); if (k) fields![k] = String(x); }); }
@@ -154,16 +158,13 @@ async function live(method: string, path: string, body?: any): Promise<Res> {
     }
 }
 
-/* Inscription d'un donneur en mode réel : 1) profil du donneur, 2) code + ville + mot de passe, 3) connexion. */
+/* The server creates the donor and credential in one transaction. */
 async function liveSignup(body: any): Promise<Res> {
     const t0 = performance.now();
-    const { password, city, ...donor } = body;
-    const r = await live('POST', '/api/v1/donors', donor);
+    const r = await live('POST', '/api/v1/donors', body);
     if (r.status !== 201) return r;
-    const p = await acc('POST', '/api/v1/access/donor-profiles', { donorId: r.body.id, city, password });
-    if (p.status !== 201) return done('POST', '/api/v1/donors', t0, { status: p.status === 0 ? 0 : 400, fields: { password: 'x' } });
-    const a = await liveLogin('donor', p.body.code, donor.email, password, donor.cin);
-    return done('POST', '/api/v1/donors', t0, { status: 201, body: { ...r.body, code: p.body.code, city: (a && a !== 'pending' ? a.city : '') || city } });
+    await liveLogin('donor', r.body.code, body.email, body.password, body.cin);
+    return done('POST', '/api/v1/donors', t0, { status: 201, body: { ...r.body, fullName: body.fullName, email: body.email } });
 }
 export const call = (method: string, path: string, body?: any) => (cfg.mode === 'demo' ? demo(method, path, body) : method === 'POST' && path === '/api/v1/donors' ? liveSignup(body) : live(method, path, body));
 
@@ -207,15 +208,16 @@ async function acc(method: string, path: string, body?: any): Promise<{ status: 
     } catch { return { status: 0 }; }
 }
 const toAccount = (me: any): Account => ({ role: String(me.role).toLowerCase() as Role, code: me.code, name: me.name, email: me.email, city: me.city, donorId: me.donorId ?? undefined, cin: me.cin ?? undefined });
-async function liveLogin(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | null> {
+async function liveLogin(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | 'limited' | null> {
     const r = await acc('POST', '/api/v1/access/login', { role: role.toUpperCase(), code: code.trim(), email: email.trim(), password, cin: cin && cin.trim() ? cin.trim() : undefined });
     if (r.status === 403) return 'pending';
+    if (r.status === 429) return 'limited';
     if (r.status !== 200 || !r.body?.token) return null;
     try { sessionStorage.setItem(TOK, r.body.token); } catch { /* rien */ }
     const me = await acc('GET', '/api/v1/access/me');
     return me.status === 200 ? toAccount(me.body) : null;
 }
-export async function login(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | null> {
+export async function login(role: Role, code: string, email: string, password: string, cin?: string): Promise<Account | 'pending' | 'limited' | null> {
     if (isLive) return liveLogin(role, code, email, password, cin);
     await wait(250);
     if (role === 'donor') { const d = db.donors.find(d => d.email.toLowerCase() === email.trim().toLowerCase()); return d && pwOf('donor', d.code!) === password ? { role, code: d.code!, name: d.fullName, email: d.email, city: d.city || 'Tunis', donorId: d.id } : null; }
@@ -242,12 +244,12 @@ export async function getProfile(a: Account): Promise<Profile> {
     return { name: a.name, email: a.email, phone: '', city: a.city };
 }
 /* Modifier son profil. Hôpital et banque : e-mail et ville seulement (le nom vient du registre). */
-export async function saveProfile(a: Account, v: Profile): Promise<{ ok: boolean; fields: Record<string, string>; acct?: Account }> {
+export async function saveProfile(a: Account, v: Profile, currentPassword?: string): Promise<{ ok: boolean; fields: Record<string, string>; acct?: Account }> {
     if (isLive) {
-        const r = await acc('PUT', '/api/v1/access/me', { name: v.name, email: v.email, phone: v.phone, city: v.city, cin: v.cin && v.cin.trim() ? v.cin.trim() : undefined });
+        const r = await acc('PUT', '/api/v1/access/me', { name: v.name, email: v.email, phone: v.phone, city: v.city, cin: v.cin && v.cin.trim() ? v.cin.trim() : undefined, currentPassword });
         if (r.status === 200) return { ok: true, fields: {}, acct: toAccount(r.body) };
         const f: Record<string, string> = {}; const msg = String(r.body?.message || '').toLowerCase();
-        if (msg.includes('cin')) f.cin = r.status === 409 ? 'used' : 'cin'; else if (r.status === 403) f.email = 'staff'; else if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
+        if (r.status === 401) f.currentPassword = 'wrong'; else if (r.status === 429) f.currentPassword = 'limited'; else if (msg.includes('cin')) f.cin = r.status === 409 ? 'used' : 'cin'; else if (r.status === 403) f.email = 'staff'; else if (r.status === 409) f.email = 'used'; else if (msg.includes('phone')) f.phone = 'phone'; else if (msg.includes('name')) f.name = 'name'; else if (msg.includes('city')) f.city = 'city'; else f.email = 'email';
         return { ok: false, fields: f };
     }
     await wait(250); const f: Record<string, string> = {};
@@ -264,13 +266,24 @@ export async function saveProfile(a: Account, v: Profile): Promise<{ ok: boolean
     return { ok: true, fields: {}, acct: (await accountOf(a.role, a.code))! };
 }
 export async function changePassword(a: Account, cur: string, next: string): Promise<'ok' | 'wrong' | 'short'> {
-    if (isLive) { const r = await acc('POST', '/api/v1/access/password/change', { current: cur, next }); return r.status === 200 ? 'ok' : r.status === 400 ? 'short' : 'wrong'; }
+    if (isLive) { const r = await acc('POST', '/api/v1/access/password/change', { current: cur, next }); return r.status === 204 ? 'ok' : r.status === 400 ? 'short' : 'wrong'; }
     await wait(250);
     if (pwOf(a.role, a.code) !== cur) return 'wrong';
     if (next.length < 8) return 'short';
     pw[a.role + a.code.toUpperCase()] = next; return 'ok';
 }
-/* Mot de passe oublié. Dans la vraie version, le nouveau mot de passe part par e-mail. Ici : démonstration, aucun e-mail n'est envoyé. */
+export async function completePasswordReset(token: string, next: string): Promise<number> {
+    if (!isLive) return 400;
+    // Do not attach a session or store the recovery secret.
+    try {
+        const r = await fetch(apiBase + '/api/v1/access/password/reset', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, next }),
+        });
+        return r.status;
+    } catch { return 0; }
+}
+
+/* En mode réel, le serveur envoie un lien. La démo ne contacte aucun serveur. */
 export async function resetPassword(role: Role, code: string, email: string): Promise<string | null> {
     if (isLive) { const r = await acc('POST', '/api/v1/access/password/forgot', { role: role.toUpperCase(), code: code.trim(), email: email.trim() }); return r.status === 202 ? '-' : null; }
     await wait(300);

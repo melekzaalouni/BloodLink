@@ -52,13 +52,10 @@ class CinAdminRegionsIT {
     }
     JsonNode J(String s) throws Exception { return om.readTree(s); }
 
-    long donor(String name, String email, String cin, int st) throws Exception {
-        String body = "{\"fullName\":\"" + name + "\",\"email\":\"" + email + "\",\"bloodType\":\"O+\"" + (cin == null ? "" : ",\"cin\":\"" + cin + "\"") + ",\"birthDate\":\"2000-01-15\"}";
+    long donor(String name, String email, String cin, String city, int st) throws Exception {
+        String body = "{\"fullName\":\"" + name + "\",\"email\":\"" + email + "\",\"bloodType\":\"O+\"" + (cin == null ? "" : ",\"cin\":\"" + cin + "\"") + ",\"birthDate\":\"2000-01-15\",\"city\":\"" + city + "\",\"password\":\"Motdepasse1\"}";
         String r = call(post("/api/v1/donors"), null, body, st);
         return st == 201 ? J(r).get("id").asLong() : -1;
-    }
-    String profile(long id, String city) throws Exception {
-        return J(call(post("/api/v1/access/donor-profiles"), null, "{\"donorId\":" + id + ",\"city\":\"" + city + "\",\"password\":\"Motdepasse1\"}", 201)).get("code").asText();
     }
     String login(String role, String email, String cin, String pw, int st) throws Exception {
         String r = call(post("/api/v1/access/login"), null, "{\"role\":\"" + role + "\",\"email\":\"" + email + "\",\"password\":\"" + pw + "\"" + (cin == null ? "" : ",\"cin\":\"" + cin + "\"") + "}", st);
@@ -68,12 +65,12 @@ class CinAdminRegionsIT {
     @Test
     void cin_login_regions_and_admin() throws Exception {
         // CIN is required, 8 digits, unique
-        donor("Sans Cin", "sans@cin.tn", null, 400);
-        donor("Cin Court", "court@cin.tn", "1234", 400);
-        long d1 = donor("Amine Sousse", "amine@cin.tn", "11111111", 201);
-        donor("Autre Personne", "autre@cin.tn", "11111111", 409);
-        long d2 = donor("Sarra Tunis", "sarra@cin.tn", "22222222", 201);
-        String code1 = profile(d1, "Sousse"); profile(d2, "Tunis");
+        donor("Sans Cin", "sans@cin.tn", null, "Sousse", 400);
+        donor("Cin Court", "court@cin.tn", "1234", "Sousse", 400);
+        long d1 = donor("Amine Sousse", "amine@cin.tn", "11111111", "Sousse", 201);
+        donor("Autre Personne", "autre@cin.tn", "11111111", "Sousse", 409);
+        long d2 = donor("Sarra Tunis", "sarra@cin.tn", "22222222", "Tunis", 201);
+        String code1 = "D-" + (1000 + d1);
 
         // login = CIN + e-mail + password
         login("DONOR", "amine@cin.tn", null, "Motdepasse1", 401);
@@ -141,8 +138,6 @@ class CinAdminRegionsIT {
         call(get("/api/v1/slots").param("bank", "Banque CIN Gabes"), t1, null, 403);
         call(get("/api/v1/slots").param("bank", "Banque CIN Sousse"), t1, null, 200);
         call(post("/api/v1/donors/" + d1 + "/appointments"), t1, "{\"bankName\":\"Banque CIN Sousse\",\"scheduledAt\":\"" + day + "\"}", 201);
-        // a donor without a known region keeps the old behaviour: booking is not blocked
-        long d3 = donor("Sans Ville", "ville@cin.tn", "44444444", 201);
-        call(post("/api/v1/donors/" + d3 + "/appointments"), null, "{\"bankName\":\"Banque CIN Gabes\",\"scheduledAt\":\"" + java.time.LocalDate.now().plusDays(5) + "T12:00:00\"}", 201);
+        donor("Sans Ville", "ville@cin.tn", "44444444", "Unknown", 400);
     }
 }

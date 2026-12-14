@@ -17,9 +17,17 @@ public class AccountService {
 
     private final StaffMemberRepository staff;
     private final AccountRequestRepository requests;
+    private final CredentialRepository credentials;
 
-    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors, StaffMemberRepository staff, AccountRequestRepository requests) {
-        this.places = places; this.profiles = profiles; this.donors = donors; this.staff = staff; this.requests = requests;
+    public AccountService(PlaceRepository places, DonorProfileRepository profiles, DonorLookupRepository donors, StaffMemberRepository staff, AccountRequestRepository requests, CredentialRepository credentials) {
+        this.places = places; this.profiles = profiles; this.donors = donors; this.staff = staff; this.requests = requests; this.credentials = credentials;
+    }
+
+    public boolean isSessionActive(AccessToken.Claims who) {
+        if ("ADMIN".equals(who.role())) return true;
+        return credentials.findByRoleAndCodeIgnoreCase(who.role(), who.code())
+                .filter(c -> c.getSessionVersion().equals(who.sessionVersion()))
+                .isPresent() && !isPendingStaff(who.role(), who.code());
     }
 
     /** True when this e-mail already belongs to an institution, a staff member (active or pending) or a waiting request. */

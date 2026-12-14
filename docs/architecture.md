@@ -37,7 +37,7 @@ Docker Compose configure les six composants :
 
 Les seuls ports publiés sur la machine hôte sont :
 - 8080 : API Gateway.
-- 8083 : Hospital Service SOAP.
-- 9090 : Stock Service gRPC.
+- 8083 : Hospital Service SOAP, sur la boucle locale seulement.
+- 9090 : Stock Service gRPC, sur la boucle locale seulement.
 
 Les bases de données et Donor Service restent accessibles uniquement sur le réseau Docker.

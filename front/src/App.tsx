@@ -3,10 +3,13 @@ import { NavLink, Link, Route, Routes, useLocalState } from '@instinct/files';
 import { Lang, LANGS, LOCALE, tr, GIVE, RECEIVE } from './i18n';
 import { LiveMap } from './LiveMap';
 import { BankAppointments } from './BankAppointments';
+import { ResetPasswordPage } from './ResetPasswordPage';
+import { Field, Notice, type Tone } from './FormUi';
+import { Profile } from './Profile';
 import { GOVS, FACILITIES } from './regions';
 import { MAP_W, MAP_H, TN_PATH, project } from './map';
 import { TYPES, CITIES, SLOTS, cityOf, km, Donor, Appt, Req, Stock, Res, Account, Role, Place } from './data';
-import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, getProfile, saveProfile, changePassword, resetPassword, Profile as Prof, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, adminDonors, adminDonorDetail, adminPlaces, adminPlaceDetail, AdminDonorRow, AdminDonorDetail, AdminPlaceRow, AdminPlaceDetail, AdminVisit, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq, listDonorBanks, BankNeed, cancelAppointment, moveAppointment, STOCK_CAP } from './api';
+import { isLive, clearToken, call, getStocks, updateStock, drift, isUrgent, login, accountOf, listHospitals, listBanks, listDonors, listOpenRequests, bookedSlots, OpenReq, resetPassword, adminLogin, adminList, adminApprove, adminReject, adminLoggedIn, adminLogout, teamList, teamInvite, teamRevoke, teamApprove, requestAccount, listInstitutions, staffSignup, myWorkCode, adminStaff, adminStaffApprove, adminStaffRemove, adminStats, Stats, Cnt, AdminStaffRow, Institution, AccountReq, Granted, StaffRow, adminDonors, adminDonorDetail, adminPlaces, adminPlaceDetail, AdminDonorRow, AdminDonorDetail, AdminPlaceRow, AdminPlaceDetail, AdminVisit, createBankRequest, listBankRequests, bankRequestAction, getBankStockOf, BankReq, listDonorBanks, BankNeed, cancelAppointment, moveAppointment, STOCK_CAP } from './api';
 
 const Drop = ({ s = 26 }: { s?: number }) => <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden><path d="M16 2.5C16 2.5 6 13 6 19.5a10 10 0 0020 0C26 13 16 2.5 16 2.5z" fill="#E63946" /><path d="M11 20a5 5 0 004.5 4.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none" opacity=".85" /></svg>;
 
@@ -54,16 +57,10 @@ const I18n = React.createContext<{ lang: Lang; t: (k: string, v?: Record<string,
 const useT = () => React.useContext(I18n);
 const Auth = React.createContext<{ acct: Account | null; ready: boolean; signIn: (a: Account) => void; signOut: () => void }>({ acct: null, ready: false, signIn: () => { }, signOut: () => { } });
 const useAuth = () => React.useContext(Auth);
-const Field = ({ label, err, children }: { label: string; err?: string; children: React.ReactNode }) =>
-    <label className={'bl-f' + (err ? ' bad' : '')}><span>{label}</span>{children}{err && <small>{err}</small>}</label>;
-
 function Chips({ value, onChange }: { value: string; onChange: (v: string) => void }) {
     return <div className="bl-chips" role="group" dir="ltr">{TYPES.map(t => <button type="button" key={t} aria-pressed={value === t} onClick={() => onChange(t)}>{t}</button>)}</div>;
 }
 
-type Tone = 'ok' | 'wait' | 'bad';
-const Notice = ({ tone, title, children }: { tone: Tone; title: string; children?: React.ReactNode }) =>
-    <div className={'bl-notice ' + tone} role="status" aria-live="polite"><i /><div><b>{title}</b>{children}</div></div>;
 const Ty = ({ t }: { t: string }) => <bdi dir="ltr">{t}</bdi>;
 const Bt = ({ t }: { t: string }) => <span className={'bl-bt' + (t.endsWith('-') ? ' r' : '')} dir="ltr">{t}</span>;
 const U = (t: (k: string, v?: any) => string, n: number) => t(n === 1 ? 'h_unit1' : n === 2 ? 'h_unit2' : n >= 11 ? 'h_units11' : 'h_units', { n });
@@ -131,7 +128,7 @@ const ROLES: Role[] = ['donor', 'hospital', 'bank'];
 function Login({ want }: { want?: Role }) {
     const { t } = useT(); const { acct, signIn, signOut } = useAuth();
     const [role, setRole] = useState<Role>(want || 'donor'); const [code, setCode] = useState(''); const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [cin, setCin] = useState(''); const [forgot, setForgot] = useState(false); const [tmp, setTmp] = useState<string | null>(null); const [noAcc, setNoAcc] = useState(false);
-    const [bad, setBad] = useState(false); const [pend, setPend] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
+    const [limited, setLimited] = useState(false); const [bad, setBad] = useState(false); const [pend, setPend] = useState(false); const [errs, setErrs] = useState<Record<string, string>>({}); const [busy, setBusy] = useState(false); const [reg, setReg] = useState(false); const [created, setCreated] = useState<Donor | null>(null);
     if (acct) return <div style={{ maxWidth: 560 }}>
         <div className="bl-eyebrow">{t('lg_eyebrow')}</div><h1 className="bl-h2 bl-title">{t('lg_hi', { name: acct.name })}</h1>
         {want && want !== acct.role ? <p className="bl-sub">{t('lg_wrong')}</p> : <p className="bl-sub">{t('lg_already')}</p>}
@@ -140,12 +137,13 @@ function Login({ want }: { want?: Role }) {
     const codeOptional = isLive && role !== 'donor';
     const submit = async () => {
         const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim() && !codeOptional) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email'); if (!pwd) e.pwd = t('fe_pw');
-        setErrs(e); setBad(false); setPend(false); if (Object.keys(e).length) return;
+        setErrs(e); setBad(false); setPend(false); setLimited(false); if (Object.keys(e).length) return;
         setBusy(true); const a = await login(role, code, email, pwd, cin); setBusy(false);
+        if (a === 'limited') { setLimited(true); return; }
         if (a === 'pending') setPend(true); else if (a) signIn(a); else setBad(true);
     };
     const sendReset = async () => {
-        const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim()) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
+        const e: Record<string, string> = {}; if (role !== 'donor' && !code.trim() && !isLive) e.code = t('fe_code'); if (!email.trim()) e.email = t('fe_email');
         setErrs(e); setNoAcc(false); setTmp(null); if (Object.keys(e).length) return;
         setBusy(true); const r = await resetPassword(role, code, email); setBusy(false);
         if (r) setTmp(r); else setNoAcc(true);
@@ -162,10 +160,10 @@ function Login({ want }: { want?: Role }) {
                 {isLive && role === 'donor' && !forgot && <Field label={t('lg_cinOpt')} err={errs.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={cin} onChange={x => setCin(x.target.value.replace(/[^0-9]/g, ''))} placeholder="00000000" autoComplete="off" /></Field>}
                 {!forgot && <Field label={t('lg_pw')} err={errs.pwd}><input type="password" dir="ltr" value={pwd} onChange={x => setPwd(x.target.value)} autoComplete="current-password" /></Field>}
                 {!forgot ? <button className="bl-btn" disabled={busy} onClick={submit}>{busy ? t('wait') : t('lg_btn')}</button>
-                    : <button className="bl-btn" disabled={busy} onClick={sendReset}>{busy ? t('wait') : t('lg_sendNew')}</button>}
-                <div style={{ marginTop: 16 }}>{pend && !forgot && <Notice tone="bad" title={t('lg_pendTitle')}>{t('lg_pendText')}</Notice>}{bad && !forgot && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText')}</Notice>}
-                    {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText2')}</Notice>}
-                    {forgot && tmp && <Notice tone="ok" title={t('lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
+                    : <button className="bl-btn" disabled={busy} onClick={sendReset}>{busy ? t('wait') : t(isLive ? 'reset_send' : 'lg_sendNew')}</button>}
+                <div style={{ marginTop: 16 }}>{limited && !forgot && <Notice tone="bad" title={t('reset_limited')} />}{pend && !forgot && <Notice tone="bad" title={t('lg_pendTitle')}>{t('lg_pendText')}</Notice>}{bad && !forgot && <Notice tone="bad" title={t('lg_bad')}>{t('lg_badText')}</Notice>}
+                    {forgot && noAcc && <Notice tone="bad" title={t('lg_bad')}>{t(isLive ? 'reset_unavailable' : 'lg_badText2')}</Notice>}
+                    {forgot && tmp && <Notice tone="ok" title={t(isLive ? 'reset_requested' : 'lg_sent')}>{isLive ? t('lg_sentText2') : <>{t('lg_sentText')} <b dir="ltr">{tmp}</b></>}</Notice>}</div>
                 <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => { setForgot(!forgot); setTmp(null); setNoAcc(false); setBad(false); setErrs({}); }}>{forgot ? t('lg_back') : t('lg_forgot')}</button></p>
                 {role === 'donor' ? <p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t('lg_first')}</button></p> : <><p className="bl-small" style={{ marginTop: 14 }}><button className="bl-link" onClick={() => setReg(true)}>{t(role === 'hospital' ? 'lg_docLink' : 'lg_mgrLink')}</button></p>
                 <p className="bl-small" style={{ marginTop: 6 }}><Link className="bl-link" to="/demande">{t('ra_link')}</Link></p></>}
@@ -202,7 +200,7 @@ function DonorForm({ onCreated }: { onCreated?: (d: Donor) => void }) {
     };
     const e = fe(res);
     return <div className="bl-card">
-        <Field label={t('f_name')} err={e.fullName}><input value={f.fullName} maxLength={120} onChange={x => set('fullName', x.target.value)} placeholder={t('f_namePh')} /></Field>
+        <Field label={t('f_name')} err={e.fullName}><input value={f.fullName} maxLength={100} onChange={x => set('fullName', x.target.value)} placeholder={t('f_namePh')} /></Field>
         <div className="bl-row2">
             <Field label={t('f_email')} err={e.email}><input type="email" dir="ltr" value={f.email} onChange={x => set('email', x.target.value)} /></Field>
             <Field label={t('f_phone')} err={e.phone}><input dir="ltr" value={f.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>
@@ -442,43 +440,8 @@ function Near({ acct, loc, setLoc, go }: { acct: Account; loc: Loc; setLoc: (l: 
     </div>;
 }
 
-function Profile({ acct }: { acct: Account }) {
-    const { t } = useT(); const { signIn } = useAuth(); const fd = useFmt();
-    const [v, setV] = useState<Prof | null>(null); const [errs, setErrs] = useState<Record<string, string>>({}); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
-    const [cur, setCur] = useState(''); const [nw, setNw] = useState(''); const [pm, setPm] = useState<['ok' | 'bad', string] | null>(null);
-    const [hadCin, setHadCin] = useState(false);
-    useEffect(() => { getProfile(acct).then(p => { setV(p); setHadCin(!!p.cin); }); }, []);
-    if (!v) return <p className="bl-muted">{t('loading')}</p>;
-    const don = acct.role === 'donor'; const set = (k: string, x: string) => { setV({ ...v, [k]: x }); setMsg(''); };
-    const msgOf = (k: string) => k === 'used' ? t('pf_used') : t('pf_bad_' + k);
-    const save = async () => { setBusy(true); const r = await saveProfile(acct, hadCin ? { ...v, cin: undefined } : v); setBusy(false); setErrs(Object.fromEntries(Object.entries(r.fields).map(([k, x]) => [k, k === 'cin' ? (x === 'used' ? t('pf_usedCin') : t('pf_bad_cin')) : msgOf(x)]))); if (r.ok && r.acct) { signIn(r.acct); setMsg(t('pf_saved')); if (v.cin) setHadCin(true); } };
-    const chg = async () => { setBusy(true); const r = await changePassword(acct, cur, nw); setBusy(false); if (r === 'ok') { setPm(['ok', t('pw_ok')]); setCur(''); setNw(''); } else setPm(['bad', r === 'wrong' ? t('pw_wrong') : t('pw_short')]); };
-    return <div className="bl-cols">
-        <div className="bl-card">
-            <h3 style={{ margin: '0 0 10px' }}>{t('pf_title')}</h3>
-            {!don && <p className="bl-small" style={{ marginBottom: 12 }}>{t('lg_code')} : <b dir="ltr">{acct.code}</b></p>}
-            {don ? <Field label={t('f_name')} err={errs.name}><input value={v.name} maxLength={120} onChange={x => set('name', x.target.value)} /></Field> : <p style={{ marginBottom: 12 }}><b>{v.name}</b></p>}
-            <Field label={t('f_email')} err={errs.email}><input type="email" dir="ltr" value={v.email} onChange={x => set('email', x.target.value)} /></Field>
-            {don && <Field label={t('f_phone')} err={errs.phone}><input dir="ltr" value={v.phone} onChange={x => set('phone', x.target.value)} placeholder="+216 …" /></Field>}
-            {don && (hadCin
-                ? <p style={{ marginBottom: 12 }}>{t('f_cin')} : <b dir="ltr">{v.cin}</b></p>
-                : <Field label={t('f_cinOpt')} err={errs.cin}><input dir="ltr" inputMode="numeric" maxLength={8} value={v.cin || ''} onChange={x => set('cin', x.target.value.replace(/[^0-9]/g, ''))} placeholder="00000000" /><small className="bl-muted">{t('pf_cinHint')}</small></Field>)}
-            <Field label={t('f_city')} err={errs.city}><select value={v.city} onChange={x => set('city', x.target.value)}><option value="">{t('f_cityPick')}</option>{CITIES.map(c => <option key={c.n} value={c.n}>{t('c_' + c.n)}</option>)}</select></Field>
-            <button className="bl-btn" disabled={busy} onClick={save}>{t('pf_save')}</button>
-            <div style={{ marginTop: 14 }}>{msg && <Notice tone="ok" title={msg} />}</div>
-        </div>
-        <div className="bl-card">
-            <h3 style={{ margin: '0 0 10px' }}>{t('pw_title')}</h3>
-            <Field label={t('pw_cur')}><input type="password" dir="ltr" value={cur} onChange={x => { setCur(x.target.value); setPm(null); }} autoComplete="current-password" /></Field>
-            <Field label={t('pw_new')}><input type="password" dir="ltr" value={nw} onChange={x => { setNw(x.target.value); setPm(null); }} autoComplete="new-password" /></Field>
-            <button className="bl-btn" disabled={busy} onClick={chg}>{t('pw_btn')}</button>
-            <div style={{ marginTop: 14 }}>{pm && <Notice tone={pm[0]} title={pm[1]} />}</div>
-        </div>
-    </div>;
-}
-
 function Donneur() {
-    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const [tab, setTab] = useState('near'); const [pre, setPre] = useState('');
+    const { t } = useT(); const { acct, signIn, signOut } = useAuth(); const a = acct!; const [tab, setTab] = useState('near'); const [pre, setPre] = useState('');
     const home = cityOf(a.city)!; const [loc, setLoc] = useState<Loc>({ lat: home.lat, lon: home.lon, gps: false });
     const tabs: [string, string][] = [['near', t('d_tabNear')], ['book', t('d_tabBook')], ['rdv', t('b_mine')], ['me', t('d_tabMe')]];
     return <>
@@ -488,7 +451,7 @@ function Donneur() {
         {tab === 'near' && <Near acct={a} loc={loc} setLoc={setLoc} go={b => { setPre(b || ''); setTab('book'); }} />}
         {tab === 'book' && <Book key={pre} acct={a} loc={loc} pre={pre} goRdv={() => setTab('rdv')} />}
         {tab === 'rdv' && <MyAppointments acct={a} />}
-        {tab === 'me' && <Profile acct={a} />}
+        {tab === 'me' && <Profile acct={a} t={t} signIn={signIn} signOut={signOut} />}
     </>;
 }
 
@@ -514,7 +477,7 @@ function Directory({ acct }: { acct: Account }) {
 /* ---------- Hôpital ---------- */
 /* Hôpital : demande adressée à une banque de sang précise (v6). */
 function Hopital() {
-    const { t } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('req');
+    const { t } = useT(); const { acct, signIn, signOut } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('req');
     const [bt, setBt] = useState(''); const [units, setUnits] = useState(4); const [busy, setBusy] = useState(false);
     const [banks, setBanks] = useState<Place[]>([]); const [bankCode, setBankCode] = useState(''); const [bstock, setBstock] = useState<Stock[]>([]);
     const [reqs, setReqs] = useState<BankReq[]>([]); const [out, setOut] = useState<'' | 'ok' | 'bad' | 'down'>(''); const [sentTo, setSentTo] = useState('');
@@ -530,7 +493,7 @@ function Hopital() {
         <div className="bl-eyebrow">{t('h_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
         <p className="bl-sub">{t('h_for', { email: a.email })}</p>
         <div className="bl-tabs" role="tablist">{[['req', t('h_tabReq')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : <>
+        {tab === 'me' ? <Profile acct={a} t={t} signIn={signIn} signOut={signOut} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'team' ? <Team /> : <>
         <p className="bl-sub">{t('h_intro')}</p>
         <div className="bl-cols">
             <div className="bl-card">
@@ -935,7 +898,7 @@ function useIsManager() { const [m, setM] = useState(false); useEffect(() => { t
 
 /* ---------- Banque de sang ---------- */
 function Banque() {
-    const { t, lang } = useT(); const { acct } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('stock');
+    const { t, lang } = useT(); const { acct, signIn, signOut } = useAuth(); const a = acct!; const mgr = useIsManager(); const [tab, setTab] = useState('stock');
     const [stock, setStock] = useState<Stock[]>([]); const [stream, setStream] = useState(false); const [msg, setMsg] = useState<[Tone, string] | null>(null);
     const [reqs, setReqs] = useState<BankReq[]>([]); const [rmsg, setRmsg] = useState<[Tone, string] | null>(null);
     const refresh = () => getStocks().then(setStock);
@@ -955,7 +918,7 @@ function Banque() {
         <div className="bl-eyebrow">{t('k_eyebrow')}</div><h1 className="bl-h2 bl-title">{a.name}</h1>
         <p className="bl-sub">{t('k_for', { email: a.email })}</p>
         <div className="bl-tabs" role="tablist">{[['stock', t('k_tabStock')], ['req', t('k_tabReq')], ['rdv', t('ba_tab')], ['dir', t('h_tabDir')], ...(mgr ? [['team', t('tm_tab')]] : []), ['me', t('d_tabMe')]].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {tab === 'me' ? <Profile acct={a} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'rdv' ? <BankAppointments t={t} locale={LOCALE[lang]} /> : tab === 'team' ? <Team /> : tab === 'req' ? <>
+        {tab === 'me' ? <Profile acct={a} t={t} signIn={signIn} signOut={signOut} /> : tab === 'dir' ? <Directory acct={a} /> : tab === 'rdv' ? <BankAppointments t={t} locale={LOCALE[lang]} /> : tab === 'team' ? <Team /> : tab === 'req' ? <>
         <p className="bl-sub">{t('k_intro')}</p>
         {reqs.length === 0 ? <p className="bl-muted">{t('k_reqNone')}</p> : <ul className="bl-hist">{reqs.map(r => <li key={r.id}>
             <span className="bl-bt">{t('h_n', { id: r.id })}</span><Bt t={r.bloodType} /><span style={{ flex: 1 }}>{U(t, r.units)} · {r.hospitalName}</span>
@@ -1011,7 +974,7 @@ export function App() {
             </div>
         </header>
         <main className="bl-wrap">
-            <Routes><Route path="/" element={<Home />} /><Route path="/connexion" element={<Login />} /><Route path="/demande" element={<RequestAccountPage />} /><Route path="/inscription" element={<StaffSignupPage />} /><Route path="/admin" element={<AdminPage />} /><Route path="/donneur" element={<Guard role="donor"><Donneur /></Guard>} /><Route path="/hopital" element={<Guard role="hospital"><Hopital /></Guard>} /><Route path="/banque" element={<Guard role="bank"><Banque /></Guard>} /></Routes>
+            <Routes><Route path="/" element={<Home />} /><Route path="/connexion" element={<Login />} /><Route path="/reinitialiser" element={<ResetPasswordPage t={t} onReset={signOut} />} /><Route path="/demande" element={<RequestAccountPage />} /><Route path="/inscription" element={<StaffSignupPage />} /><Route path="/admin" element={<AdminPage />} /><Route path="/donneur" element={<Guard role="donor"><Donneur /></Guard>} /><Route path="/hopital" element={<Guard role="hospital"><Hopital /></Guard>} /><Route path="/banque" element={<Guard role="bank"><Banque /></Guard>} /></Routes>
             <footer className="bl-foot"><span>{t('foot')}</span> <Link className="bl-link" to="/admin">{t('ad_link')}</Link></footer>
         </main>
     </div></Auth.Provider></I18n.Provider>;

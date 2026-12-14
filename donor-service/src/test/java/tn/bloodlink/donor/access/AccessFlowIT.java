@@ -51,14 +51,10 @@ class AccessFlowIT {
 
     String donor(String bloodType, String city, String password) throws Exception {
         String email = UUID.randomUUID() + "@test.tn";
-        String created = mvc.perform(post("/api/v1/donors").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"fullName\":\"Test Donor\",\"email\":\"" + email + "\",\"bloodType\":\"" + bloodType + "\"}"))
+        String input = om.writeValueAsString(java.util.Map.of("fullName", "Test Donor", "email", email, "bloodType", bloodType, "city", city, "password", password));
+        String created = mvc.perform(post("/api/v1/donors").contentType(MediaType.APPLICATION_JSON).content(input))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        long id = json(created).get("id").asLong();
-        String prof = mvc.perform(post("/api/v1/access/donor-profiles").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"donorId\":" + id + ",\"city\":\"" + city + "\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return id + "|" + json(prof).get("code").asText() + "|" + email;
+        return json(created).get("id").asLong() + "|" + json(created).get("code").asText() + "|" + email;
     }
 
     String login(String role, String code, String email, String pw) throws Exception {
@@ -71,8 +67,8 @@ class AccessFlowIT {
     @Test
     void whole_flow() throws Exception {
         // password is required, 8 characters at least
-        mvc.perform(post("/api/v1/access/donor-profiles").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"donorId\":1,\"city\":\"Sousse\",\"password\":\"court\"}")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/donors").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fullName\":\"Test Donor\",\"email\":\"short@example.test\",\"bloodType\":\"O+\",\"city\":\"Sousse\",\"password\":\"court\"}")).andExpect(status().isBadRequest());
 
         String[] d1 = donor("O-", "Sousse", "Motdepasse1").split("\\|");
         String[] d2 = donor("A+", "Tunis", "Motdepasse2").split("\\|");
@@ -107,15 +103,15 @@ class AccessFlowIT {
         mvc.perform(get("/api/v1/directory/hospitals").header("Authorization", "Bearer " + th)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(1)));
 
         // double booking: second identical slot is refused by the server
+        String t2 = login("DONOR", d2[1], d2[2], "Motdepasse2");
         String body = "{\"bankName\":\"Banque Test Sousse\",\"scheduledAt\":\"2030-01-15T09:30:00\"}";
-        mvc.perform(post("/api/v1/donors/" + d1[0] + "/appointments").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/donors/" + d2[0] + "/appointments").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isConflict());
+        mvc.perform(post("/api/v1/donors/" + d1[0] + "/appointments").header("Authorization", "Bearer " + t1).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/donors/" + d2[0] + "/appointments").header("Authorization", "Bearer " + t2).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isConflict());
         // another slot is fine
-        mvc.perform(post("/api/v1/donors/" + d2[0] + "/appointments").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/donors/" + d2[0] + "/appointments").header("Authorization", "Bearer " + t2).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"bankName\":\"Banque Test Sousse\",\"scheduledAt\":\"2030-01-15T10:00:00\"}")).andExpect(status().isCreated());
 
         // slots: seen as taken by the other donor, "mine" only for the owner
-        String t2 = login("DONOR", d2[1], d2[2], "Motdepasse2");
         mvc.perform(get("/api/v1/slots").param("bank", "Banque Test Sousse").param("from", "2030-01-15").header("Authorization", "Bearer " + t1))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[?(@.mine==true)]", hasSize(1)));
@@ -128,7 +124,7 @@ class AccessFlowIT {
         mvc.perform(post("/api/v1/access/password/change").header("Authorization", "Bearer " + t1).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"current\":\"Motdepasse1\",\"next\":\"court\"}")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/access/password/change").header("Authorization", "Bearer " + t1).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"current\":\"Motdepasse1\",\"next\":\"Nouveau12345\"}")).andExpect(status().isOk());
+                .content("{\"current\":\"Motdepasse1\",\"next\":\"Nouveau12345\"}")).andExpect(status().isNoContent());
         login("DONOR", d1[1], d1[2], "Nouveau12345");
 
         // forgot password: always 202

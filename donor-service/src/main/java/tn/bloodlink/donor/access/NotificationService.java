@@ -33,6 +33,21 @@ public class NotificationService {
         this.mail = mail;
     }
 
+    public boolean canSendEmail() { return mail.isAvailable(); }
+
+    public void passwordReset(String email, String link) {
+        String body = "Pour choisir un nouveau mot de passe BloodLink, ouvrez ce lien dans les 30 minutes :\n\n"
+                + link + "\n\nSi vous n'avez pas fait cette demande, ignorez ce message. Votre mot de passe reste le même.";
+        pool.execute(() -> {
+            try {
+                mail.send(email, "BloodLink : réinitialisation de votre mot de passe", body);
+            } catch (Exception e) {
+                // Never log e-mail addresses, message bodies, or reset tokens on failure.
+                LOG.warn("Password reset e-mail could not be sent ({})", e.getClass().getSimpleName());
+            }
+        });
+    }
+
     /** Welcome e-mail when an account is created (donor or staff of an institution). */
     public void accountCreated(String email, String name, String code, String roleLabel, boolean pending) {
         if (email == null || email.isBlank()) return;
@@ -81,7 +96,7 @@ public class NotificationService {
         try {
             mail.send(to, subject, body);
         } catch (Exception e) {
-            LOG.warn("notice e-mail to {} not sent: {}", to, e.toString());
+            LOG.warn("Notification e-mail could not be sent ({})", e.getClass().getSimpleName());
         }
     }
 }
