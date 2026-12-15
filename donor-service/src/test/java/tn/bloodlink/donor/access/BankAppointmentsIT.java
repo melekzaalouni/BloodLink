@@ -48,10 +48,15 @@ class BankAppointmentsIT {
         return mvc.perform(rb).andExpect(status().is(st)).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    long donor(String name, String bt) throws Exception {
-        String email = UUID.randomUUID() + "@ba.tn";
-        String c = call(post("/api/v1/donors"), null, "{\"fullName\":\"" + name + "\",\"email\":\"" + email + "\",\"bloodType\":\"" + bt + "\"}", 201);
-        return om.readTree(c).get("id").asLong();
+    record DonorAccount(long id, String token) { }
+
+    DonorAccount donor(String name, String bt) throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        String c = call(post("/api/v1/donors"), null, om.writeValueAsString(java.util.Map.of("fullName", name, "email", email,
+                "bloodType", bt, "city", "Sousse", "password", "Passe12345")), 201);
+        String login = call(post("/api/v1/access/login"), null, om.writeValueAsString(java.util.Map.of("role", "DONOR",
+                "email", email, "password", "Passe12345")), 200);
+        return new DonorAccount(om.readTree(c).get("id").asLong(), om.readTree(login).get("token").asText());
     }
 
     String login(String email) throws Exception {
@@ -67,12 +72,12 @@ class BankAppointmentsIT {
     @Test
     void validate_reject_only_on_the_day_of_the_reservation() throws Exception {
         String tb = login("b1@ba.tn"), tb2 = login("b2@ba.tn");
-        long d1 = donor("Amine Ben Salah", "A+"), d2 = donor("Sarra Trabelsi", "O+"), d3 = donor("Yassine Jlassi", "B+"), d4 = donor("Hela Mejri", "AB+");
+        DonorAccount d1 = donor("Amine Ben Salah", "A+"), d2 = donor("Sarra Trabelsi", "O+"), d3 = donor("Yassine Jlassi", "B+"), d4 = donor("Hela Mejri", "AB+");
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Tunis"));
-        long a1 = appts.save(new Appointment(d1, "Banque BA Sousse", today.atTime(9, 0))).getId();
-        long a2 = appts.save(new Appointment(d2, "Banque BA Sousse", today.atTime(10, 0))).getId();
-        long a3 = appts.save(new Appointment(d3, "Banque BA Sousse", today.plusDays(3).atTime(9, 0))).getId();
-        long a4 = appts.save(new Appointment(d4, "Banque BA Sousse", today.minusDays(1).atTime(9, 0))).getId();
+        long a1 = appts.save(new Appointment(d1.id(), "Banque BA Sousse", today.atTime(9, 0))).getId();
+        long a2 = appts.save(new Appointment(d2.id(), "Banque BA Sousse", today.atTime(10, 0))).getId();
+        long a3 = appts.save(new Appointment(d3.id(), "Banque BA Sousse", today.plusDays(3).atTime(9, 0))).getId();
+        long a4 = appts.save(new Appointment(d4.id(), "Banque BA Sousse", today.minusDays(1).atTime(9, 0))).getId();
 
         // access: no token 401, hospital 403
         mvc.perform(get("/api/v1/bank-appointments")).andExpect(status().isUnauthorized());
@@ -105,13 +110,13 @@ class BankAppointmentsIT {
         call(post("/api/v1/bank-appointments/" + a1 + "/validate"), tb, "{\"present\":true}", 409);
         assertEquals(before + 1, units(tb, "A+"));
         String later = today.plusDays(5).atTime(10, 0).toString();
-        call(post("/api/v1/donors/" + d1 + "/appointments"), null, "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 422);
+        call(post("/api/v1/donors/" + d1.id() + "/appointments"), d1.token(), "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 422);
 
         // Rejeter: stock unchanged, the donor can book again
         int o = units(tb, "O+");
         call(post("/api/v1/bank-appointments/" + a2 + "/validate"), tb, "{\"present\":false}", 200);
         assertEquals(o, units(tb, "O+"));
-        call(post("/api/v1/donors/" + d2 + "/appointments"), null, "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 201);
+        call(post("/api/v1/donors/" + d2.id() + "/appointments"), d2.token(), "{\"bankName\":\"Banque BA Sousse\",\"scheduledAt\":\"" + later + "\"}", 201);
 
         String after = call(get("/api/v1/bank-appointments"), tb, null, 200);
         assertTrue(after.contains("PRESENT") && after.contains("ABSENT"));

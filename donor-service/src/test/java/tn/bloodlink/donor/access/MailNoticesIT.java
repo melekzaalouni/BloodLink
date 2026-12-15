@@ -75,10 +75,9 @@ class MailNoticesIT {
     @Test
     void login_and_booking_send_notices() throws Exception {
         // a donor signs up (test profile: CIN not required) and creates its account
-        String d = call(post("/api/v1/donors"), null, "{\"fullName\":\"Donneur Mail\",\"email\":\"donneur@mail.tn\",\"bloodType\":\"O+\"}", 201);
+        String d = call(post("/api/v1/donors"), null, "{\"fullName\":\"Donneur Mail\",\"email\":\"donneur@mail.tn\",\"bloodType\":\"O+\",\"city\":\"Sousse\",\"password\":\"Motdepasse1\"}", 201);
         long id = om.readTree(d).get("id").asLong();
-        String p = call(post("/api/v1/access/donor-profiles"), null, "{\"donorId\":" + id + ",\"city\":\"Sousse\",\"password\":\"Motdepasse1\"}", 201);
-        String code = om.readTree(p).get("code").asText();
+        String code = om.readTree(d).get("code").asText();
 
         // 0) account-created e-mail at sign-up (donor)
         awaitMail("donneur@mail.tn");

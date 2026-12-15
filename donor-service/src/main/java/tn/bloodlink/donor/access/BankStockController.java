@@ -1,6 +1,6 @@
 package tn.bloodlink.donor.access;
 
-import java.util.Comparator;
+import tn.bloodlink.donor.stock.BankInventory;
 import java.util.List;
 import java.util.Map;
 
@@ -26,35 +26,26 @@ public class BankStockController {
     public record Row(String bloodType, int units, int threshold, boolean urgent) { }
     public record Adjust(Integer delta) { }
 
-    private static final List<String> ORDER = List.of("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-");
-
     private final PlaceRepository places;
-    private final StaffMemberRepository staff;
-    private final BankStockRepository stocks;
-    private final BankStockSeeder seeder;
+    private final InstitutionAccess institutions;
+    private final BankInventory inventory;
 
-    public BankStockController(PlaceRepository places, StaffMemberRepository staff, BankStockRepository stocks, BankStockSeeder seeder) {
-        this.places = places; this.staff = staff; this.stocks = stocks; this.seeder = seeder;
-    }
-
-    private Place institution(AccessToken.Claims who, Place.Kind kind) {
-        return places.findByKindAndCodeIgnoreCase(kind, who.code())
-                .or(() -> staff.findByRoleAndCodeIgnoreCase(kind.name(), who.code())
-                        .flatMap(s -> places.findByKindAndCodeIgnoreCase(kind, s.getPlaceCode())))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Only a " + kind + " account can use this route"));
+    public BankStockController(PlaceRepository places, InstitutionAccess institutions, BankInventory inventory) {
+        this.places = places;
+        this.institutions = institutions;
+        this.inventory = inventory;
     }
 
     private List<Row> rows(String bankCode) {
-        seeder.ensureRows(bankCode);
-        return stocks.findByPlaceCodeIgnoreCase(bankCode).stream()
-                .sorted(Comparator.comparingInt(s -> ORDER.indexOf(s.getBloodType()) < 0 ? 99 : ORDER.indexOf(s.getBloodType())))
-                .map(s -> new Row(s.getBloodType(), s.getUnits(), s.getThreshold(), s.isUrgent())).toList();
+        return inventory.levels(bankCode).stream().map(BankStockController::view).toList();
     }
+
+    private static Row view(BankInventory.Row row) { return new Row(row.bloodType(), row.units(), row.threshold(), row.urgent()); }
 
     /** The bank's own stock (8 rows, one per blood type). */
     @GetMapping("/api/v1/bank-stock")
     public List<Row> own(@RequestAttribute("access.claims") AccessToken.Claims who) {
-        return rows(institution(who, Place.Kind.BANK).getCode());
+        return rows(institutions.require(who, Place.Kind.BANK).getCode());
     }
 
     /** Adjusts one blood type: delta positive = units in, negative = units out. */
@@ -62,18 +53,14 @@ public class BankStockController {
     @Transactional
     public ResponseEntity<?> adjust(@RequestAttribute("access.claims") AccessToken.Claims who, @PathVariable String bloodType,
             @RequestBody Adjust a) {
-        Place bank = institution(who, Place.Kind.BANK);
-        String bt = bloodType == null ? "" : bloodType.strip().toUpperCase();
-        if (!ORDER.contains(bt)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bloodType must be one of the 8 blood types");
+        Place bank = institutions.require(who, Place.Kind.BANK);
+        String bt = BankInventory.normalizeType(bloodType);
+        if (!BankInventory.knownType(bt)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bloodType must be one of the 8 blood types");
         if (a == null || a.delta() == null || a.delta() == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "delta is required");
-        seeder.ensureRows(bank.getCode());
-        BankStock s = stocks.findByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bt).orElseThrow();
-        if (s.getUnits() + a.delta() < 0)
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("message", "Not enough stock", "bloodType", bt, "available", s.getUnits()));
-        s.changeUnits(a.delta());
-        stocks.save(s);
-        return ResponseEntity.ok(new Row(s.getBloodType(), s.getUnits(), s.getThreshold(), s.isUrgent()));
+        BankInventory.Adjustment change = inventory.adjust(bank.getCode(), bt, a.delta());
+        if (!change.applied()) return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("message", "Not enough stock", "bloodType", bt, "available", change.available()));
+        return ResponseEntity.ok(view(change.row()));
     }
 
     /** The stock of one bank, so a hospital knows who to ask. Same read access as the directory. */

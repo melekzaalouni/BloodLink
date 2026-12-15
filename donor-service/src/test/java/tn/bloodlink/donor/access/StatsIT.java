@@ -41,8 +41,7 @@ class StatsIT {
     @Test void statsAreAdminOnlyAndCounted() throws Exception {
         G("/api/v1/admin/stats", null, 401);
         // a donor and a hospital manager are refused
-        long id = om.readTree(P("/api/v1/donors", null, "{\"fullName\":\"Stat Donor\",\"email\":\"stat@t.tn\",\"bloodType\":\"O+\"}", 201)).get("id").asLong();
-        P("/api/v1/access/donor-profiles", null, "{\"donorId\":" + id + ",\"city\":\"Sousse\",\"password\":\"Passe12345\"}", 201);
+        long id = om.readTree(P("/api/v1/donors", null, "{\"fullName\":\"Stat Donor\",\"email\":\"stat@t.tn\",\"bloodType\":\"O+\",\"city\":\"Sousse\",\"password\":\"Passe12345\"}", 201)).get("id").asLong();
         String dtok = om.readTree(P("/api/v1/access/login", null, "{\"role\":\"DONOR\",\"code\":\"D-" + (1000 + id) + "\",\"email\":\"stat@t.tn\",\"password\":\"Passe12345\"}", 200)).get("token").asText();
         G("/api/v1/admin/stats", dtok, 403);
         String admin = om.readTree(P("/api/v1/access/admin/login", null, "{\"password\":\"admin-test-2026\"}", 200)).get("token").asText();

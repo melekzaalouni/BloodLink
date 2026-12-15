@@ -1,28 +1,20 @@
-# BloodLink : site (GitHub Pages)
+# BloodLink : site React/Vite
 
-Site React/Vite en français, anglais et arabe, 3 thèmes. Aucune donnée d'exemple : aucun faux compte, rendez-vous ou demande.
-Le dossier `docs/` contient le site déjà construit (prêt pour GitHub Pages).
+Le code source est dans `front/`. Le dossier `docs/` à la racine du dépôt contient la seule copie versionnée du site construit, utilisée par GitHub Pages. Le build local va dans `front/dist/`.
 
-## Relier le site au serveur
-1. Déployer le backend (voir README du dossier bloodlink-backend-additions) à une adresse PUBLIQUE (https).
-   Sur le serveur, définir BLOODLINK_ACCESS_ALLOWED_ORIGINS=https://melekzaalouni.github.io
-2. Modifier `public/config.js` ET `docs/config.js` : window.BLOODLINK_API = "https://adresse-du-serveur";
-Sans adresse, le site s'ouvre mais ne peut ni connecter ni inscrire personne.
-Un site GitHub Pages ne peut pas joindre un serveur sur ton ordinateur (localhost) pour les autres visiteurs.
+## Développer et vérifier
 
-## Publier (depuis la racine d'un clone du dépôt)
-    git fetch origin
-    git checkout -b bloodlink-front-pages origin/feature/donor-integration
-    mkdir -p front && cp -r <ce dossier décompressé>/. front/
-    git add front && git commit -m "Ajout du site BloodLink (front)"
-    git push -u origin bloodlink-front-pages
-Puis GitHub > Settings > Pages > branche main, dossier /docs (le site construit est dans /docs, copie de front/docs).
-Un site Pages gratuit exige un dépôt public.
+Depuis `front/` :
 
-## Développer
-    npm install
-    npm run dev      (ou npm run build puis copier dist/ dans docs/)
+```sh
+npm ci
+npm run dev
+npm exec -- tsc --noEmit
+npm run build
+```
 
-## Limites
-- Stock des banques : le backend n'a pas de route REST pour le stock ; en mode serveur le stock est vide.
-- Carte : tuiles OpenStreetMap (internet requis) ; sinon contour simple.
+Pour relier le site à une instance de test, régler `window.BLOODLINK_API` dans `front/public/config.js` sur l'URL du gateway. Pour GitHub Pages, utiliser une URL HTTPS joignable par les visiteurs et configurer l'origine de Pages (sans chemin) côté gateway avec `BLOODLINK_ACCESS_ALLOWED_ORIGINS`. Pour tester les liens de mot de passe, voir les réglages SMTP et `BLOODLINK_ACCESS_RESET_FRONTEND_URL` dans le README principal.
+
+## Préparer le build Pages
+
+Après les vérifications et depuis la racine du dépôt, remplacer les fichiers générés `docs/assets/`, `docs/index.html` et `docs/config.js` par le contenu correspondant de `front/dist/`. Garder `docs/.nojekyll` et les autres documents. Vérifier le diff avant de publier ; ne pas écraser la configuration du site par erreur. La publication reste une étape distincte.

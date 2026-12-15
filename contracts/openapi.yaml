@@ -1,7 +1,7 @@
 openapi: 3.0.1
 info:
   title: BloodLink donor API
-  description: "Donors, appointments, urgent needs and blood requests"
+  description: Donor registration, owner and administrator access, appointments and password recovery
   version: v1
 servers:
 - url: http://localhost:8081
@@ -11,7 +11,8 @@ paths:
     get:
       tags:
       - Donors
-      summary: Get a donor by id
+      security: [{ bearerAuth: [] }]
+      summary: Get a donor by ID (owner or administrator)
       operationId: get
       parameters:
       - name: id
@@ -21,6 +22,8 @@ paths:
           type: integer
           format: int64
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "404":
           description: Donor not found
           content:
@@ -36,7 +39,8 @@ paths:
     put:
       tags:
       - Donors
-      summary: Update a donor
+      security: [{ bearerAuth: [] }]
+      summary: Update your donor details, without changing the login e-mail
       operationId: update
       parameters:
       - name: id
@@ -52,6 +56,8 @@ paths:
               $ref: "#/components/schemas/DonorRequest"
         required: true
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "404":
           description: Donor not found
           content:
@@ -79,7 +85,8 @@ paths:
     delete:
       tags:
       - Donors
-      summary: Delete a donor
+      security: [{ bearerAuth: [] }]
+      summary: Delete a donor with no appointments (administrator)
       operationId: delete
       parameters:
       - name: id
@@ -89,6 +96,8 @@ paths:
           type: integer
           format: int64
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "404":
           description: Donor not found
         "204":
@@ -97,7 +106,8 @@ paths:
     get:
       tags:
       - Donors
-      summary: List donors (paginated)
+      security: [{ bearerAuth: [] }]
+      summary: List donors (administrator)
       operationId: list
       parameters:
       - name: pageable
@@ -106,6 +116,8 @@ paths:
         schema:
           $ref: "#/components/schemas/Pageable"
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "200":
           description: Page of donors
           content:
@@ -113,40 +125,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/PagedModelDonorResponse"
     post:
-      tags:
-      - Donors
-      summary: Create a donor
-      operationId: create
+      tags: [Donors]
+      summary: Register a donor and their login together
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DonorRequest"
-        required: true
+              allOf:
+              - $ref: "#/components/schemas/DonorRequest"
+              - type: object
+                required: [city, password]
+                properties:
+                  city: { type: string, maxLength: 50 }
+                  password: { type: string, minLength: 8, maxLength: 72, writeOnly: true }
+                  cin: { type: string, pattern: "^[0-9]{8}$", description: Required by default }
       responses:
-        "409":
-          description: Email already used
-          content:
-            '*/*':
-              schema:
-                $ref: "#/components/schemas/DonorResponse"
         "201":
-          description: Donor created
+          description: Donor registered
           content:
-            '*/*':
+            application/json:
               schema:
-                $ref: "#/components/schemas/DonorResponse"
-        "400":
-          description: Validation failed
-          content:
-            '*/*':
-              schema:
-                $ref: "#/components/schemas/DonorResponse"
+                type: object
+                required: [id, code, city]
+                properties:
+                  id: { type: integer, format: int64 }
+                  code: { type: string }
+                  city: { type: string }
+        "400": { description: Invalid registration }
+        "409": { description: E-mail or CIN already in use }
   /api/v1/donors/{donorId}/appointments:
     get:
       tags:
       - Appointments
-      summary: List a donor's appointments
+      security: [{ bearerAuth: [] }]
+      summary: List your appointments
       operationId: list_1
       parameters:
       - name: donorId
@@ -156,6 +169,8 @@ paths:
           type: integer
           format: int64
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "404":
           description: Donor not found
           content:
@@ -175,7 +190,8 @@ paths:
     post:
       tags:
       - Appointments
-      summary: Book a donation appointment for a donor
+      security: [{ bearerAuth: [] }]
+      summary: Book your donation appointment
       operationId: book
       parameters:
       - name: donorId
@@ -191,6 +207,8 @@ paths:
               $ref: "#/components/schemas/AppointmentRequest"
         required: true
       responses:
+        "401": { description: Login required }
+        "403": { description: Insufficient role or not the owner }
         "404":
           description: Donor not found
           content:
@@ -215,7 +233,42 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AppointmentResponse"
+  /api/v1/access/password/forgot:
+    post:
+      summary: Request a password reset link without changing the current password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, email]
+              properties:
+                role: { type: string, enum: [DONOR, BANK, HOSPITAL] }
+                email: { type: string, format: email }
+                code: { type: string }
+      responses:
+        "202": { description: Same response whether the account exists or not }
+  /api/v1/access/password/reset:
+    post:
+      summary: Redeem a single-use reset link (valid for 30 minutes)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, next]
+              properties:
+                token: { type: string, pattern: "^[A-Za-z0-9_-]{43}$", writeOnly: true }
+                next: { type: string, minLength: 8, maxLength: 72, writeOnly: true }
+      responses:
+        "204": { description: Password changed and old sessions invalidated }
+        "400": { description: Invalid or expired link, or invalid new password }
+        "429": { description: Too many attempts }
 components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
   schemas:
     DonorRequest:
       required:
@@ -230,6 +283,8 @@ components:
           type: string
         email:
           type: string
+          format: email
+          maxLength: 254
         phone:
           pattern: "^\\+?[0-9]{8,15}$"
           type: string
@@ -239,6 +294,8 @@ components:
         lastDonation:
           type: string
           format: date
+        cin: { type: string, pattern: "^[0-9]{8}$" }
+        birthDate: { type: string, format: date }
     DonorResponse:
       type: object
       properties:
@@ -256,6 +313,8 @@ components:
         lastDonation:
           type: string
           format: date
+        cin: { type: string, nullable: true }
+        birthDate: { type: string, format: date, nullable: true }
     AppointmentRequest:
       required:
       - bankName

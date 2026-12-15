@@ -66,7 +66,7 @@ services:
       DB_USER: ${STOCK_DB_USER:-stock}
       DB_PASSWORD: ${STOCK_DB_PASSWORD:-change_me}
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
       
     networks:
       - bloodlink-net
@@ -88,7 +88,7 @@ services:
       DB_USER: ${HOSPITAL_DB_USER:-hospital}
       DB_PASSWORD: ${HOSPITAL_DB_PASSWORD:-change_me}
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     networks:
       - bloodlink-net
     healthcheck:
@@ -112,6 +112,7 @@ services:
       DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
       STOCK_GRPC_ADDRESS: static://stock-service:9090
       HOSPITAL_URL: http://hospital-service:8083/ws
+      BLOODLINK_ACCESS_RESET_FRONTEND_URL: ${BLOODLINK_ACCESS_RESET_FRONTEND_URL:-}
    
     networks:
       - bloodlink-net
@@ -130,6 +131,7 @@ services:
     environment:
       SERVER_PORT: 8080
       DONOR_SERVICE_URL: http://donor-service:8081
+      BLOODLINK_ACCESS_ALLOWED_ORIGINS: ${BLOODLINK_ACCESS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
     ports:
       - "8080:8080"
     networks:

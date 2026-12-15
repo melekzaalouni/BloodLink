@@ -1,0 +1,17 @@
+syntax = "proto3";
+package bloodlink.stock.projection.v1;
+option java_package = "tn.bloodlink.stock.projection.grpc";
+option java_multiple_files = true;
+
+// Internal bridge during migration. It does not expose the independent demo stock.
+service BankStockProjection {
+  rpc PutSnapshot(BankSnapshot) returns (SnapshotAccepted);
+}
+message BankSnapshot {
+  string bank_code = 1;
+  string blood_type = 2;
+  int32 units = 3;
+  int32 threshold = 4;
+  int64 revision = 5;
+}
+message SnapshotAccepted { int64 applied_revision = 1; }

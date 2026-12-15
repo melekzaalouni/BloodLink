@@ -1,5 +1,8 @@
 package tn.bloodlink.donor.access;
 
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Locale;
+import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -7,34 +10,35 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Login with code + e-mail + password, and creation of the donor's code/location/password. NEW routes under /api/v1/access. */
+/** Login with role, e-mail, password, and the account's optional code. */
 @RestController
 @RequestMapping("/api/v1/access")
 public class AccessController {
     public record LoginRequest(String role, String code, String email, String password, String cin) { }
     public record LoginResponse(String token, String role, String code, String name, String city) { }
-    public record ProfileRequest(Long donorId, String city, String password) { }
-    public record ProfileResponse(Long donorId, String code, String city) { }
 
     private final AccessToken tokens;
     private final AccountService accounts;
     private final CredentialRepository credentials;
     private final PasswordHasher hasher;
-    private final DonorProfileRepository profiles;
-    private final DonorLookupRepository donors;
+    private final AuthRateLimits limits;
     private final NotificationService notices;
 
     public AccessController(AccessToken tokens, AccountService accounts, CredentialRepository credentials, PasswordHasher hasher,
-            DonorProfileRepository profiles, DonorLookupRepository donors, NotificationService notices) {
+            AuthRateLimits limits, NotificationService notices) {
         this.tokens = tokens; this.accounts = accounts; this.credentials = credentials; this.hasher = hasher;
-        this.profiles = profiles; this.donors = donors; this.notices = notices;
+        this.limits = limits; this.notices = notices;
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@RequestBody LoginRequest r) {
-        if (r == null || r.role() == null || r.email() == null || r.password() == null)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, code, email and password are required");
-        String role = r.role().toUpperCase();
+    public LoginResponse login(@RequestBody LoginRequest r, HttpServletRequest request) {
+        if (r == null || r.role() == null || r.email() == null || r.email().length() > 254 || r.password() == null || r.password().length() > 256
+                || (r.code() != null && r.code().length() > 30))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "role, e-mail and password are required");
+        String role = r.role().strip().toUpperCase(Locale.ROOT);
+        if (!Set.of("DONOR", "HOSPITAL", "BANK").contains(role)) throw bad();
+        limits.require("login", request.getRemoteAddr(), 120, 60_000);
+        limits.require("login-account", role + ":" + r.email().strip().toLowerCase(Locale.ROOT), 8, 60_000);
         String code = r.code() == null ? "" : r.code().trim();
         // v6: the code is optional for every role; without it, the e-mail alone designates the account.
         AccountService.Identity id = (code.isEmpty() ? accounts.byEmail(role, r.email().trim()) : accounts.identity(role, code, r.email().trim())).orElseThrow(AccessController::bad);
@@ -45,25 +49,7 @@ public class AccessController {
         if (!hasher.matches(r.password(), c.getPasswordHash())) throw bad();
         if (accounts.isPendingStaff(role, id.code())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account waiting for validation");
         notices.loginNotice(r.email().trim(), id.name()); // fire-and-forget: never blocks the login
-        return new LoginResponse(tokens.issue(role, id.code(), id.name()), role, id.code(), id.name(), id.city());
-    }
-
-    /** Gives an existing donor a unique code, a city and a password (8 characters at least). Same openness as the existing public donor sign-up. */
-    @PostMapping("/donor-profiles")
-    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
-    public ProfileResponse createProfile(@RequestBody ProfileRequest r) {
-        if (r == null || r.donorId() == null || r.city() == null || r.password() == null)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "donorId, city and password are required");
-        if (r.password().length() < 8) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "password must have at least 8 characters");
-        if (!donors.existsById(r.donorId())) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Donor not found");
-        if (profiles.findByDonorId(r.donorId()).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Donor already has a code");
-        double[] xy = TunisianCities.find(r.city()).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown city"));
-        String code = "D-" + (1000 + r.donorId());
-        profiles.save(new DonorProfile(r.donorId(), code, r.city(), xy[0], xy[1]));
-        credentials.save(new Credential("DONOR", code, hasher.hash(r.password())));
-        // Welcome e-mail (fire-and-forget: never blocks the sign-up).
-        donors.findById(r.donorId()).ifPresent(d -> notices.accountCreated(d.getEmail(), d.getFullName(), code, "donneur", false));
-        return new ProfileResponse(r.donorId(), code, r.city());
+        return new LoginResponse(tokens.issue(role, id.code(), id.name(), c.getSessionVersion()), role, id.code(), id.name(), id.city());
     }
 
     private static ResponseStatusException bad() {

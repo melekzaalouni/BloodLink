@@ -56,7 +56,7 @@ public class AdminController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong password");
         }
         fails = 0;
-        return Map.of("token", tokens.issue("ADMIN", "ADMIN", "Administration"), "role", "ADMIN", "code", "ADMIN", "name", "Administration");
+        return Map.of("token", tokens.issue("ADMIN", "ADMIN", "Administration", ""), "role", "ADMIN", "code", "ADMIN", "name", "Administration");
     }
 
     @GetMapping("/api/v1/admin/requests")

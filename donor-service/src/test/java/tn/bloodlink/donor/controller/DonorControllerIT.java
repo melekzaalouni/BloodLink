@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.MediaType;
+import tn.bloodlink.donor.access.AccessToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -24,27 +26,40 @@ class DonorControllerIT {
 
     @Autowired
     MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired AccessToken tokens;
+
+    private final String base = "/api/v1/donors";
+    private String admin() { return "Bearer " + tokens.issue("ADMIN", "ADMIN", "Test admin", ""); }
+
 
     private static String donorJson(String email, String bloodType, LocalDate lastDonation) {
         String last = lastDonation == null ? "null" : "\"" + lastDonation + "\"";
         return """
-                {"fullName":"Awa Diallo","email":"%s","phone":"22912345678","bloodType":"%s","lastDonation":%s}
+                {"fullName":"Awa Diallo","email":"%s","phone":"22912345678","bloodType":"%s","lastDonation":%s,"password":"TestPassword123","city":"Tunis"}
                 """.formatted(email, bloodType, last);
     }
 
     private static String uniqueEmail() {
-        return UUID.randomUUID() + "@mail.com";
+        return UUID.randomUUID() + "@example.test";
     }
 
     /** Crée un donneur et renvoie son id. */
-    private long createDonor(String email, LocalDate lastDonation) throws Exception {
+    private record SignedDonor(long id, String code, String authorization) { }
+    private SignedDonor createDonor(String email, LocalDate lastDonation) throws Exception {
         MvcResult r = mvc.perform(post("/api/v1/donors")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(donorJson(email, "O+", lastDonation)))
                 .andExpect(status().isCreated())
                 .andReturn();
-        String body = r.getResponse().getContentAsString();
-        return Long.parseLong(body.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        var registered = json.readTree(r.getResponse().getContentAsString());
+        MvcResult login = mvc.perform(post("/api/v1/access/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","role":"DONOR","password":"TestPassword123"}
+                                """.formatted(email)))
+                .andExpect(status().isOk()).andReturn();
+        String token = json.readTree(login.getResponse().getContentAsString()).get("token").asText();
+        return new SignedDonor(registered.get("id").asLong(), registered.get("code").asText(), "Bearer " + token);
     }
 
     @Test
@@ -55,7 +70,8 @@ class DonorControllerIT {
                         .content(donorJson(email, "A-", null)))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", containsString("/api/v1/donors/")))
-                .andExpect(jsonPath("$.email").value(email));
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.code").isString());
     }
 
     @Test
@@ -78,7 +94,7 @@ class DonorControllerIT {
 
     @Test
     void unknown_donor_returns_404() throws Exception {
-        mvc.perform(get("/api/v1/donors/9999"))
+        mvc.perform(get(base + "/9999").header("Authorization", admin()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -90,7 +106,7 @@ class DonorControllerIT {
 
     @Test
     void wrong_http_method_returns_405() throws Exception {
-        mvc.perform(patch("/api/v1/donors/1")).andExpect(status().isMethodNotAllowed());
+        mvc.perform(patch(base + "/1").header("Authorization", admin())).andExpect(status().isMethodNotAllowed());
     }
 
     @Test
@@ -104,38 +120,62 @@ class DonorControllerIT {
     }
 
     @Test
-    void put_returns_200_and_updates_the_donor() throws Exception {
-        long id = createDonor(uniqueEmail(), null);
-        String newEmail = uniqueEmail();
-        mvc.perform(put("/api/v1/donors/" + id)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(donorJson(newEmail, "B+", null)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value(newEmail))
-                .andExpect(jsonPath("$.bloodType").value("B+"));
+    void owner_can_update_the_record_without_changing_the_login_address() throws Exception {
+        String email = uniqueEmail();
+        SignedDonor owner = createDonor(email, null);
+        mvc.perform(put(base + "/" + owner.id()).header("Authorization", owner.authorization())
+                        .contentType(MediaType.APPLICATION_JSON).content(donorJson(email, "B+", null)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bloodType").value("B+"));
     }
 
     @Test
-    void delete_returns_204_then_404() throws Exception {
-        long id = createDonor(uniqueEmail(), null);
-        mvc.perform(delete("/api/v1/donors/" + id)).andExpect(status().isNoContent());
-        mvc.perform(get("/api/v1/donors/" + id)).andExpect(status().isNotFound());
+    void account_email_change_requires_current_password() throws Exception {
+        SignedDonor owner = createDonor(uniqueEmail(), null);
+        String replacement = uniqueEmail();
+        String path = "/api/v1/access/me";
+        String input = """
+                {"name":"Test Donor","email":"%s","city":"Tunis"}
+                """.formatted(replacement).strip();
+        mvc.perform(put(path).header("Authorization", owner.authorization()).contentType(MediaType.APPLICATION_JSON).content(input))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(path).header("Authorization", owner.authorization()).contentType(MediaType.APPLICATION_JSON)
+                        .content(input.substring(0, input.length() - 1) + ",\"currentPassword\":\"TestPassword123\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(replacement));
     }
 
     @Test
-    void list_returns_200_with_a_page() throws Exception {
-        createDonor(uniqueEmail(), null);
-        mvc.perform(get("/api/v1/donors"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content", not(empty())));
+    void admin_only_list_and_delete() throws Exception {
+        SignedDonor owner = createDonor(uniqueEmail(), null);
+        mvc.perform(get(base).header("Authorization", owner.authorization())).andExpect(status().isForbidden());
+        mvc.perform(get(base).header("Authorization", admin()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content", not(empty())));
+        mvc.perform(delete(base + "/" + owner.id()).header("Authorization", owner.authorization())).andExpect(status().isForbidden());
+        mvc.perform(delete(base + "/" + owner.id()).header("Authorization", admin())).andExpect(status().isNoContent());
+        mvc.perform(get(base + "/" + owner.id()).header("Authorization", admin())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void donor_records_and_appointments_require_an_authenticated_owner() throws Exception {
+        SignedDonor owner = createDonor(uniqueEmail(), null);
+        SignedDonor other = createDonor(uniqueEmail(), null);
+        String path = base + "/" + owner.id();
+        mvc.perform(get(base)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "/appointments")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", other.authorization())).andExpect(status().isForbidden());
+        mvc.perform(get(path + "/appointments").header("Authorization", other.authorization())).andExpect(status().isForbidden());
+        mvc.perform(head(path).header("Authorization", owner.authorization())).andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization", owner.authorization())).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/access/donor-profiles").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound());
     }
 
     // ---- Scénario 5 : rendez-vous et règle R3
 
     @Test
     void appointment_too_close_to_last_donation_returns_422() throws Exception {
-        long id = createDonor(uniqueEmail(), LocalDate.now().minusDays(10));
-        mvc.perform(post("/api/v1/donors/" + id + "/appointments")
+        SignedDonor owner = createDonor(uniqueEmail(), LocalDate.now().minusDays(10));
+        mvc.perform(post(base + "/" + owner.id() + "/appointments").header("Authorization", owner.authorization())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"bankName":"CNTS Niamey","scheduledAt":"%s"}
@@ -145,8 +185,8 @@ class DonorControllerIT {
 
     @Test
     void appointment_after_56_days_returns_201_then_list_returns_200() throws Exception {
-        long id = createDonor(uniqueEmail(), LocalDate.now().minusDays(10));
-        mvc.perform(post("/api/v1/donors/" + id + "/appointments")
+        SignedDonor owner = createDonor(uniqueEmail(), LocalDate.now().minusDays(10));
+        mvc.perform(post(base + "/" + owner.id() + "/appointments").header("Authorization", owner.authorization())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"bankName":"CNTS Niamey","scheduledAt":"%s"}
@@ -155,20 +195,21 @@ class DonorControllerIT {
                 .andExpect(header().exists("Location"))
                 .andExpect(jsonPath("$.status").value("BOOKED"));
 
-        mvc.perform(get("/api/v1/donors/" + id + "/appointments"))
+        mvc.perform(get(base + "/" + owner.id() + "/appointments").header("Authorization", owner.authorization()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)));
     }
 
     @Test
-    void appointments_of_unknown_donor_return_404() throws Exception {
-        mvc.perform(get("/api/v1/donors/9999/appointments")).andExpect(status().isNotFound());
+    void appointments_without_a_matching_profile_return_403() throws Exception {
+        SignedDonor owner = createDonor(uniqueEmail(), null);
+        mvc.perform(get(base + "/9999/appointments").header("Authorization", owner.authorization())).andExpect(status().isForbidden());
     }
 
     @Test
     void appointment_in_the_past_returns_400() throws Exception {
-        long id = createDonor(uniqueEmail(), null);
-        mvc.perform(post("/api/v1/donors/" + id + "/appointments")
+        SignedDonor owner = createDonor(uniqueEmail(), null);
+        mvc.perform(post(base + "/" + owner.id() + "/appointments").header("Authorization", owner.authorization())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"bankName":"CNTS Niamey","scheduledAt":"2020-01-01T10:00:00"}

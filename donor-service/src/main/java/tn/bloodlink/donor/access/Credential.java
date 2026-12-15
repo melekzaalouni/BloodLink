@@ -15,16 +15,37 @@ public class Credential {
     private String code;
     @Column(nullable = false)
     private String passwordHash;
+    // Existing rows have a null version until the next password change.
+    @Column(length = 36)
+    private String sessionVersion;
+    @Column(length = 64, unique = true)
+    private String resetDigest;
+    private java.time.Instant resetExpiresAt;
+    private String resetEmail;
 
     protected Credential() {
     }
 
     public Credential(String role, String code, String passwordHash) {
         this.role = role; this.code = code; this.passwordHash = passwordHash;
+        this.sessionVersion = java.util.UUID.randomUUID().toString();
     }
 
     public String getRole() { return role; }
     public String getCode() { return code; }
     public String getPasswordHash() { return passwordHash; }
-    public void setPasswordHash(String h) { this.passwordHash = h; }
+    public String getSessionVersion() { return sessionVersion == null ? "" : sessionVersion; }
+    public void changePassword(String hash) {
+        passwordHash = hash;
+        sessionVersion = java.util.UUID.randomUUID().toString();
+        clearReset();
+    }
+    String getResetEmail() { return resetEmail; }
+    boolean hasLiveReset(java.time.Instant now) { return resetExpiresAt != null && now.isBefore(resetExpiresAt); }
+    void issueReset(String digest, java.time.Instant expiresAt, String email) {
+        resetDigest = digest;
+        resetExpiresAt = expiresAt;
+        resetEmail = email;
+    }
+    void clearReset() { issueReset(null, null, null); }
 }

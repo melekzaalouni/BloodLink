@@ -40,6 +40,7 @@ class BankRequestIT {
 
     @Autowired MockMvc mvc;
     @Autowired BloodRequestRepository appeals;
+    @Autowired PlaceRepository places;
     final ObjectMapper om = new ObjectMapper();
 
     String P(String url, String tok, String body, int st) throws Exception {
@@ -126,7 +127,7 @@ class BankRequestIT {
         P("/api/v1/bank-stock/X+", bank1, "{\"delta\":1}", 400);
 
         // a staff member of the bank (manager) can receive and answer too
-        P("/api/v1/access/staff-signup", null, "{\"kind\":\"BANK\",\"placeCode\":\"BB-1\",\"name\":\"Gestionnaire Test\",\"email\":\"mgr@br.tn\",\"password\":\"MotDePasse2026\",\"workCode\":\"ABCD1234\"}", 201);
+        P("/api/v1/access/staff-signup", null, "{\"kind\":\"BANK\",\"placeCode\":\"BB-1\",\"name\":\"Gestionnaire Test\",\"email\":\"mgr@br.tn\",\"password\":\"MotDePasse2026\",\"workCode\":\"" + places.findByKindAndCodeIgnoreCase(Place.Kind.BANK, "BB-1").orElseThrow().getWorkCode() + "\"}", 201);
         P("/api/v1/staff/BB-1-S1/approve", bank1, "", 200);
         String mgr = login("BANK", "mgr@br.tn", "MotDePasse2026");
         assertEquals(3, om.readTree(G("/api/v1/bank-requests", mgr, 200)).size());

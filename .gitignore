@@ -30,3 +30,8 @@ target/
 .vscode/
 .env
 .DS_Store
+
+/front/node_modules/
+/front/dist/
+/docker-compose.override.yml
+__pycache__/

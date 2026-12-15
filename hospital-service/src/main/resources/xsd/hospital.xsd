@@ -64,4 +64,22 @@
         </xs:complexType>
     </xs:element>
 
+    <!-- Internal migration projection; the legacy public demo API remains unchanged. -->
+    <xs:element name="PutWorkflowSnapshotRequest">
+        <xs:complexType><xs:sequence>
+            <xs:element name="requestId" type="xs:positiveInteger"/>
+            <xs:element name="hospitalCode" type="xs:string"/>
+            <xs:element name="bankCode" type="xs:string"/>
+            <xs:element name="bloodType" type="tns:BloodType"/>
+            <xs:element name="units" type="xs:int"/>
+            <xs:element name="state" type="xs:string"/>
+            <xs:element name="revision" type="xs:positiveInteger"/>
+        </xs:sequence></xs:complexType>
+    </xs:element>
+    <xs:element name="PutWorkflowSnapshotResponse">
+        <xs:complexType><xs:sequence>
+            <xs:element name="appliedRevision" type="xs:positiveInteger"/>
+        </xs:sequence></xs:complexType>
+    </xs:element>
+
 </xs:schema>

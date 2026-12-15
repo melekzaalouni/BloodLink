@@ -32,7 +32,7 @@ class DonorServiceTest {
 
     @Test
     void creating_a_donor_with_existing_email_throws_conflict_and_never_saves() {
-        when(repository.existsByEmail("awa@mail.com")).thenReturn(true);
+        when(repository.existsByEmailIgnoreCase("awa@mail.com")).thenReturn(true);
 
         assertThrows(ConflictException.class, () -> service.create(request));
 
@@ -47,12 +47,11 @@ class DonorServiceTest {
     }
 
     @Test
-    void updating_with_an_email_used_by_another_donor_throws_conflict() {
+    void updating_a_recovery_email_requires_the_profile_flow() {
         when(repository.findById(1L)).thenReturn(Optional.of(
                 new tn.bloodlink.donor.domain.Donor("Awa", "old@mail.com", null, "O+", null)));
-        when(repository.existsByEmailAndIdNot("awa@mail.com", 1L)).thenReturn(true);
 
-        assertThrows(ConflictException.class, () -> service.update(1L, request));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> service.update(1L, request));
 
         verify(repository, never()).save(any());
     }

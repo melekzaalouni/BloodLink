@@ -7,6 +7,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import tn.bloodlink.donor.access.AccessToken;
+import tn.bloodlink.donor.access.DonorAuthorization;
 import tn.bloodlink.donor.dto.AppointmentRequest;
 import tn.bloodlink.donor.dto.AppointmentResponse;
 import tn.bloodlink.donor.service.AppointmentService;
@@ -21,8 +23,11 @@ public class AppointmentController {
 
     private final AppointmentService service;
 
-    public AppointmentController(AppointmentService service) {
+    private final DonorAuthorization access;
+
+    public AppointmentController(AppointmentService service, DonorAuthorization access) {
         this.service = service;
+        this.access = access;
     }
 
     @PostMapping
@@ -32,7 +37,9 @@ public class AppointmentController {
     @ApiResponse(responseCode = "404", description = "Donor not found")
     @ApiResponse(responseCode = "422", description = "Less than 56 days since the last donation (R3)")
     public ResponseEntity<AppointmentResponse> book(@PathVariable Long donorId,
-            @Valid @RequestBody AppointmentRequest request) {
+            @Valid @RequestBody AppointmentRequest request,
+            @RequestAttribute(name = "access.claims", required = false) AccessToken.Claims who) {
+        access.requireOwner(who, donorId);
         AppointmentResponse created = service.book(donorId, request);
         // Pas d'endpoint GET /{id} dans le contrat : Location pointe vers la collection
         // du donneur
@@ -44,7 +51,9 @@ public class AppointmentController {
     @Operation(summary = "List a donor's appointments")
     @ApiResponse(responseCode = "200", description = "List of appointments")
     @ApiResponse(responseCode = "404", description = "Donor not found")
-    public List<AppointmentResponse> list(@PathVariable Long donorId) {
+    public List<AppointmentResponse> list(@PathVariable Long donorId,
+            @RequestAttribute(name = "access.claims", required = false) AccessToken.Claims who) {
+        access.requireOwner(who, donorId);
         return service.list(donorId);
     }
 
@@ -56,7 +65,9 @@ public class AppointmentController {
     @ApiResponse(responseCode = "409", description = "Slot already booked")
     @ApiResponse(responseCode = "422", description = "Cancelled appointment, 56-day rule, or stock sufficient at this bank")
     public AppointmentResponse reschedule(@PathVariable Long donorId, @PathVariable Long appointmentId,
-            @Valid @RequestBody AppointmentRequest request) {
+            @Valid @RequestBody AppointmentRequest request,
+            @RequestAttribute(name = "access.claims", required = false) AccessToken.Claims who) {
+        access.requireOwner(who, donorId);
         return service.reschedule(donorId, appointmentId, request);
     }
 
@@ -64,7 +75,9 @@ public class AppointmentController {
     @Operation(summary = "Cancel an appointment (v7): the slot becomes free again")
     @ApiResponse(responseCode = "200", description = "Appointment cancelled")
     @ApiResponse(responseCode = "404", description = "Donor or appointment not found")
-    public AppointmentResponse cancel(@PathVariable Long donorId, @PathVariable Long appointmentId) {
+    public AppointmentResponse cancel(@PathVariable Long donorId, @PathVariable Long appointmentId,
+            @RequestAttribute(name = "access.claims", required = false) AccessToken.Claims who) {
+        access.requireOwner(who, donorId);
         return service.cancel(donorId, appointmentId);
     }
 }

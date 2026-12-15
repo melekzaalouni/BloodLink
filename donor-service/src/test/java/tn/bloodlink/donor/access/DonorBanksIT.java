@@ -54,10 +54,9 @@ class DonorBanksIT {
     String donor(String bloodType, String lastDonation) throws Exception {
         String email = UUID.randomUUID() + "@db.tn";
         String created = P("POST", "/api/v1/donors", null,
-                "{\"fullName\":\"Donneur V7\",\"email\":\"" + email + "\",\"bloodType\":\"" + bloodType + "\""
+                "{\"fullName\":\"Donneur V7\",\"email\":\"" + email + "\",\"bloodType\":\"" + bloodType + "\",\"city\":\"Sousse\",\"password\":\"Motdepasse1\""
                         + (lastDonation != null ? ",\"lastDonation\":\"" + lastDonation + "\"" : "") + "}", 201);
         long id = om.readTree(created).get("id").asLong();
-        P("POST", "/api/v1/access/donor-profiles", null, "{\"donorId\":" + id + ",\"city\":\"Sousse\",\"password\":\"Motdepasse1\"}", 201);
         String login = P("POST", "/api/v1/access/login", null,
                 "{\"role\":\"DONOR\",\"email\":\"" + email + "\",\"password\":\"Motdepasse1\"}", 200);
         return id + "|" + email + "|" + om.readTree(login).get("token").asText();
@@ -92,40 +91,40 @@ class DonorBanksIT {
         String[] d = donor("B+", null).split("\\|");
         long donorId = Long.parseLong(d[0]);
         String body = "{\"bankName\":\"Banque DB Sousse\",\"scheduledAt\":\"2031-03-10T09:00:00\"}";
-        String created = P("POST", "/api/v1/donors/" + donorId + "/appointments", null, body, 201);
+        String created = P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2], body, 201);
         long appt = om.readTree(created).get("id").asLong();
 
         // the same slot is taken, until the donor cancels
-        P("POST", "/api/v1/donors/" + donorId + "/appointments", null, body, 409);
-        P("POST", "/api/v1/donors/" + donorId + "/appointments/" + appt + "/cancel", null, "{}", 200);
-        P("POST", "/api/v1/donors/" + donorId + "/appointments", null, body, 201);
+        P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2], body, 409);
+        P("POST", "/api/v1/donors/" + donorId + "/appointments/" + appt + "/cancel", d[2], "{}", 200);
+        P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2], body, 201);
 
         // cancelling an unknown or foreign appointment -> 404
-        P("POST", "/api/v1/donors/" + donorId + "/appointments/999999/cancel", null, "{}", 404);
+        P("POST", "/api/v1/donors/" + donorId + "/appointments/999999/cancel", d[2], "{}", 404);
     }
 
     @Test
     void reschedule_moves_the_appointment() throws Exception {
         String[] d = donor("A-", null).split("\\|");
         long donorId = Long.parseLong(d[0]);
-        String created = P("POST", "/api/v1/donors/" + donorId + "/appointments", null,
+        String created = P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2],
                 "{\"bankName\":\"Banque DB Sousse\",\"scheduledAt\":\"2031-04-12T10:00:00\"}", 201);
         long appt = om.readTree(created).get("id").asLong();
 
         // move to another bank and another time
-        String moved = P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, null,
+        String moved = P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, d[2],
                 "{\"bankName\":\"Banque DB Tunis\",\"scheduledAt\":\"2031-04-13T15:30:00\"}", 200);
         JsonNode m = om.readTree(moved);
         org.junit.jupiter.api.Assertions.assertEquals("Banque DB Tunis", m.get("bankName").asText());
         org.junit.jupiter.api.Assertions.assertTrue(m.get("scheduledAt").asText().startsWith("2031-04-13T15:30"));
 
         // keeping the same slot for oneself is allowed (no false conflict)
-        P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, null,
+        P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, d[2],
                 "{\"bankName\":\"Banque DB Tunis\",\"scheduledAt\":\"2031-04-13T15:30:00\"}", 200);
 
         // but a cancelled appointment cannot be moved
-        P("POST", "/api/v1/donors/" + donorId + "/appointments/" + appt + "/cancel", null, "{}", 200);
-        P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, null,
+        P("POST", "/api/v1/donors/" + donorId + "/appointments/" + appt + "/cancel", d[2], "{}", 200);
+        P("PUT", "/api/v1/donors/" + donorId + "/appointments/" + appt, d[2],
                 "{\"bankName\":\"Banque DB Tunis\",\"scheduledAt\":\"2031-04-14T09:00:00\"}", 422);
     }
 
@@ -138,14 +137,14 @@ class DonorBanksIT {
         // an A+ donor cannot book at that bank (422), but still can at the other one (201)
         String[] d = donor("A+", null).split("\\|");
         long donorId = Long.parseLong(d[0]);
-        P("POST", "/api/v1/donors/" + donorId + "/appointments", null,
+        P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2],
                 "{\"bankName\":\"Banque DB Sousse\",\"scheduledAt\":\"2031-05-10T09:00:00\"}", 422);
-        P("POST", "/api/v1/donors/" + donorId + "/appointments", null,
+        P("POST", "/api/v1/donors/" + donorId + "/appointments", d[2],
                 "{\"bankName\":\"Banque DB Tunis\",\"scheduledAt\":\"2031-05-10T09:00:00\"}", 201);
 
         // a B+ donor (another type) is not affected by the A+ cap
         String[] d2 = donor("B+", null).split("\\|");
-        P("POST", "/api/v1/donors/" + d2[0] + "/appointments", null,
+        P("POST", "/api/v1/donors/" + d2[0] + "/appointments", d2[2],
                 "{\"bankName\":\"Banque DB Sousse\",\"scheduledAt\":\"2031-05-11T09:00:00\"}", 201);
     }
 }

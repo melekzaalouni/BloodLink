@@ -6,11 +6,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
-/**
- * Real e-mail sending for the "forgot password" route. Active only when spring.mail.host is set
- * (env SPRING_MAIL_HOST, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD...). Without it LoggingMailPort stays in use.
- * Needs spring-boot-starter-mail (added to pom.xml by the existing-files patch).
- */
+/** Real e-mail sending when spring.mail.host is configured. */
 @Primary
 @Component
 @ConditionalOnProperty(name = "spring.mail.host")

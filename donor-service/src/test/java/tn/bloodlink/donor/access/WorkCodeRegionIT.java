@@ -57,21 +57,22 @@ class WorkCodeRegionIT {
         // every institution still gets a generated 8-character code (shown to the manager in "Mon equipe")
         String c1 = wc("HW-1"), c2 = wc("HW-2");
         assertNotNull(c1); assertTrue(c1.matches("[A-Z0-9]{8}")); assertNotEquals(c1, c2);
-        // v6 rule: the ONLY constraint is exactly 8 characters - no per-institution match any more
+        // Require the exact institution code, not just the right length.
         P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d0@wc.tn", null), 400); // missing
         P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d0@wc.tn", "W-" + c1), 400); // 10 characters: wrong length
-        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d0@wc.tn", "COURT123"), 201); // any 8-character string works
-        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", c2), 201); // even another institution's code
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d0@wc.tn", "COURT123"), 403);
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d1@wc.tn", c2), 403);
         P("/api/v1/access/staff-signup", null, su("BANK", "HW-1", "d2@wc.tn", "ABCD1234"), 400); // hospital code does not exist as a bank
-        // no lockout any more: many different 8-character codes in a row still work
-        for (int i = 0; i < 6; i++) P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "dx" + i + "@wc.tn", "CODE00" + i + "X"), 201);
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-1", "d0@wc.tn", c1), 201);
+        for (int i = 0; i < 5; i++) P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "dx" + i + "@wc.tn", "CODE00" + i + "X"), 403);
+        P("/api/v1/access/staff-signup", null, su("HOSPITAL", "HW-2", "dx9@wc.tn", c2), 429);
         // only the institution account sees its code
         String h1 = login("HOSPITAL", "a@wc.tn");
         mvc.perform(get("/api/v1/access/me").header("Authorization", "Bearer " + h1)).andExpect(status().isOk()).andExpect(jsonPath("$.workCode").value(c1));
         mvc.perform(post("/api/v1/staff/HW-1-S1/approve").header("Authorization", "Bearer " + h1)).andExpect(status().isOk());
         String staff = om.readTree(P("/api/v1/access/login", null, "{\"role\":\"HOSPITAL\",\"email\":\"d0@wc.tn\",\"password\":\"MotDePasse2026\"}", 200)).get("token").asText();
         mvc.perform(get("/api/v1/access/me").header("Authorization", "Bearer " + staff)).andExpect(status().isOk()).andExpect(jsonPath("$.workCode").doesNotExist());
-        P("/api/v1/access/staff-signup", null, su("BANK", "BW-1", "m1@wc.tn", "XYZ98765"), 201);
+        P("/api/v1/access/staff-signup", null, su("BANK", "BW-1", "m1@wc.tn", wc("BW-1")), 201);
     }
 
     @Test void regionLists() throws Exception {

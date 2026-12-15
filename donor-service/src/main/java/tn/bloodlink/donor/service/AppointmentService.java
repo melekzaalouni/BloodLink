@@ -3,8 +3,7 @@ package tn.bloodlink.donor.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tn.bloodlink.donor.access.AppointmentLookupRepository;
-import tn.bloodlink.donor.access.BankStockRepository;
-import tn.bloodlink.donor.access.BankStockSeeder;
+import tn.bloodlink.donor.stock.BankInventory;
 import tn.bloodlink.donor.access.Place;
 import tn.bloodlink.donor.access.PlaceRepository;
 import tn.bloodlink.donor.domain.Appointment;
@@ -38,20 +37,18 @@ public class AppointmentService {
     private final DonorService donorService;
     private final AppointmentLookupRepository slots;
     private final PlaceRepository places;
-    private final BankStockRepository stocks;
-    private final BankStockSeeder seeder;
+    private final BankInventory inventory;
     private final tn.bloodlink.donor.access.NotificationService notices;
     private final tn.bloodlink.donor.access.DonorRegionPolicy donorRegions;
 
     public AppointmentService(AppointmentRepository appointments, DonorService donorService, AppointmentLookupRepository slots,
-            PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder, tn.bloodlink.donor.access.NotificationService notices,
+            PlaceRepository places, BankInventory inventory, tn.bloodlink.donor.access.NotificationService notices,
             tn.bloodlink.donor.access.DonorRegionPolicy donorRegions) {
         this.appointments = appointments;
         this.donorService = donorService;
         this.slots = slots;
         this.places = places;
-        this.stocks = stocks;
-        this.seeder = seeder;
+        this.inventory = inventory;
         this.notices = notices;
         this.donorRegions = donorRegions;
     }
@@ -140,9 +137,8 @@ public class AppointmentService {
     private void checkStockCap(String bloodType, String bankName) {
         if (bloodType == null || bloodType.isBlank()) return;
         places.findByKindAndNameIgnoreCase(Place.Kind.BANK, bankName).ifPresent(bank -> {
-            seeder.ensureRows(bank.getCode());
-            stocks.findByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bloodType).ifPresent(s -> {
-                if (s.getUnits() >= STOCK_CAP_UNITS) {
+            inventory.level(bank.getCode(), bloodType).ifPresent(s -> {
+                if (s.units() >= STOCK_CAP_UNITS) {
                     throw new BusinessRuleException(
                             "Stock sufficient at this blood bank for blood type " + bloodType + " (" + STOCK_CAP_UNITS + "+ units)");
                 }

@@ -48,8 +48,8 @@ class AccountVerificationIT {
     @Test void fullFlow() throws Exception {
         // donors in Gabès and Gafsa to check the region rule for staff
         for (String[] d : new String[][] { { "a1@t.tn", "Gabès" }, { "a2@t.tn", "Gafsa" } }) {
-            long id = json(P("/api/v1/donors", null, "{\"fullName\":\"Donor " + d[0] + "\",\"email\":\"" + d[0] + "\",\"bloodType\":\"O+\"}", 201)).get("id").asLong();
-            P("/api/v1/access/donor-profiles", null, "{\"donorId\":" + id + ",\"city\":\"" + d[1] + "\",\"password\":\"Passe12345\"}", 201);
+            P("/api/v1/donors", null, new ObjectMapper().writeValueAsString(java.util.Map.of(
+                    "fullName", "Donor " + d[0], "email", d[0], "bloodType", "O+", "city", d[1], "password", "Passe12345")), 201);
         }
         // public form: validation and duplicates
         P("/api/v1/access/requests", null, form("HOSPITAL", "Hopital Gabes Test", "Atlantis", "resp@gabes.tn"), 400);
@@ -101,7 +101,7 @@ class AccountVerificationIT {
         mvc.perform(put("/api/v1/access/me").header("Authorization", "Bearer " + stok).contentType(MediaType.APPLICATION_JSON).content("{\"email\":\"x@y.tn\",\"city\":\"Tunis\"}")).andExpect(status().isForbidden());
         JsonNode me = json(G("/api/v1/access/me", stok, 200)); assertEquals("Hopital Gabes Test", me.get("name").asText()); assertEquals("Gabès", me.get("city").asText());
         // staff changes own password
-        P("/api/v1/access/password/change", stok, "{\"current\":\"" + spw + "\",\"next\":\"NouveauPasse2026\"}", 200);
+        P("/api/v1/access/password/change", stok, "{\"current\":\"" + spw + "\",\"next\":\"NouveauPasse2026\"}", 204);
         login("HOSPITAL", scode, "dr1@gabes.tn", spw, 401);
         stok = login("HOSPITAL", scode, "dr1@gabes.tn", "NouveauPasse2026", 200);
         // revoke

@@ -1,7 +1,7 @@
 package tn.bloodlink.donor.access;
 
-import java.util.Comparator;
 import java.util.List;
+import tn.bloodlink.donor.stock.BankInventory;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -20,25 +20,20 @@ public class DonorBankController {
     public record StockRow(String bloodType, int units, int threshold, boolean urgent) { }
     public record BankNeed(String code, String name, String city, double latitude, double longitude, List<StockRow> stock) { }
 
-    private static final List<String> ORDER = List.of("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-");
-
     private final PlaceRepository places;
-    private final BankStockRepository stocks;
-    private final BankStockSeeder seeder;
+    private final BankInventory inventory;
     private final DonorRegionPolicy regions;
 
-    public DonorBankController(PlaceRepository places, BankStockRepository stocks, BankStockSeeder seeder, DonorRegionPolicy regions) {
-        this.places = places; this.stocks = stocks; this.seeder = seeder; this.regions = regions;
+    public DonorBankController(PlaceRepository places, BankInventory inventory, DonorRegionPolicy regions) {
+        this.places = places; this.inventory = inventory; this.regions = regions;
     }
 
     @GetMapping
     public List<BankNeed> banks(@RequestAttribute("access.claims") AccessToken.Claims who) {
         java.util.Set<String> ok = regions.allowedRegions(who.code());
         return places.findByKindOrderByName(Place.Kind.BANK).stream().filter(b -> b.getCity() != null && ok.contains(b.getCity().toLowerCase())).map(b -> {
-            seeder.ensureRows(b.getCode());
-            List<StockRow> rows = stocks.findByPlaceCodeIgnoreCase(b.getCode()).stream()
-                    .sorted(Comparator.comparingInt(s -> ORDER.indexOf(s.getBloodType()) < 0 ? 99 : ORDER.indexOf(s.getBloodType())))
-                    .map(s -> new StockRow(s.getBloodType(), s.getUnits(), s.getThreshold(), s.isUrgent())).toList();
+            List<StockRow> rows = inventory.levels(b.getCode()).stream()
+                    .map(row -> new StockRow(row.bloodType(), row.units(), row.threshold(), row.urgent())).toList();
             return new BankNeed(b.getCode(), b.getName(), b.getCity(), b.getLatitude(), b.getLongitude(), rows);
         }).toList();
     }
