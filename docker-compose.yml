@@ -112,10 +112,12 @@ services:
       DB_PASSWORD: ${DONOR_DB_PASSWORD:-change_me}
       STOCK_GRPC_ADDRESS: static://stock-service:9090
       HOSPITAL_URL: http://hospital-service:8083/ws
+      BLOODLINK_ACCESS_TRUSTED_GATEWAY_IP: ${BLOODLINK_GATEWAY_IP:-172.30.71.2}
       BLOODLINK_ACCESS_RESET_FRONTEND_URL: ${BLOODLINK_ACCESS_RESET_FRONTEND_URL:-}
    
     networks:
       - bloodlink-net
+      - gateway-net
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
       interval: 10s
@@ -135,7 +137,8 @@ services:
     ports:
       - "8080:8080"
     networks:
-      - bloodlink-net
+      gateway-net:
+        ipv4_address: ${BLOODLINK_GATEWAY_IP:-172.30.71.2}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
       interval: 10s
@@ -144,6 +147,11 @@ services:
       start_period: 40s
 
 networks:
+  gateway-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${BLOODLINK_GATEWAY_SUBNET:-172.30.71.0/24}
   bloodlink-net:
     driver: bridge
 

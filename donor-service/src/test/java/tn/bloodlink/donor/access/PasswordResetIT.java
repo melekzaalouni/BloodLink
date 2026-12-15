@@ -77,13 +77,18 @@ class PasswordResetIT {
                 .andExpect(content().string(response));
     }
 
-    @Test void login_limits_repeated_attempts_independently_of_email_case() throws Exception {
-        for (int i = 0; i < 8; i++) {
+    @Test void login_delays_repeated_failures_but_valid_credentials_still_work() throws Exception {
+        for (int i = 0; i < 3; i++) {
             postJson(LOGIN, Map.of("role", "DONOR", "email", email, "password", "wrong-fixture-password"))
                     .andExpect(status().isUnauthorized());
         }
-        postJson(LOGIN, Map.of("role", "DONOR", "email", email.toUpperCase(java.util.Locale.ROOT), "password", OLD))
-                .andExpect(status().isTooManyRequests());
+        String mixedCaseEmail = email.toUpperCase(java.util.Locale.ROOT);
+        var deferred = postJson(LOGIN, Map.of("role", "DONOR", "email", mixedCaseEmail, "password", "wrong-fixture-password"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted()).andReturn();
+        postJson(LOGIN, Map.of("role", "DONOR", "email", mixedCaseEmail, "password", OLD))
+                .andExpect(status().isOk());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(deferred))
+                .andExpect(status().isUnauthorized());
     }
 
     private String requestLink() throws Exception {

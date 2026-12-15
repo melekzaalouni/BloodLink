@@ -61,13 +61,17 @@ Le premier build télécharge les dépendances et peut durer quelques minutes.
 
 ### Exposer le Donor Service et configurer l'accès
 
-Par défaut, `docker compose` n'expose que le gateway (8080), le gRPC du stock (9090) et le SOAP de l'hôpital (8083). Pour exposer le Donor Service (8081) et définir le secret des jetons, l'administrateur et les origines CORS, copier l'exemple :
+Par défaut, `docker compose` publie le gateway (8080) ; le gRPC du stock (9090) et le SOAP de l'hôpital (8083) ne sont publiés que sur la boucle locale. Ne publiez pas le Donor Service directement en production. Pour accéder au Donor Service (8081) sur la boucle locale en développement et fixer le secret des jetons et le compte administrateur, copier l'exemple :
 
 ```bash
 cp docker-compose.override.example.yml docker-compose.override.yml
 ```
 
 Puis remplacer les valeurs entre `< >`. Ce fichier reste sur votre machine : ne jamais le versionner. Voir [Configuration](#configuration-variables-denvironnement).
+
+Compose relie le gateway et le Donor Service par un réseau dédié. Le Donor Service n'accepte l'identité de client transmise que depuis l'adresse IP configurée du gateway. Si le sous-réseau entre en conflit avec votre réseau, changez `BLOODLINK_GATEWAY_SUBNET` et `BLOODLINK_GATEWAY_IP` ensemble dans `.env`. Hors Compose, laissez `BLOODLINK_ACCESS_TRUSTED_GATEWAY_IP` vide en mode autonome ; sinon, définissez exactement l'IP privée depuis laquelle le gateway se connecte, sur un lien isolé. Ne définissez pas une adresse utilisée par d'autres clients ou proxys. Sans preuve de provenance, la limite utilise l'adresse de connexion directe.
+
+Le gateway utilise son pair TCP et ignore les en-têtes de transfert reçus. S'il y a un autre proxy ou un NAT qui remplace l'adresse en amont, les clients derrière celui-ci partagent encore une limite. Dans ce cas, appliquer aussi la limitation par client au niveau de l'entrée de confiance ; ne pas activer le transfert d'adresse sans définir cette frontière de confiance.
 
 ### Arrêt
 
@@ -142,7 +146,7 @@ Le module `access` (`donor-service/src/main/java/tn/bloodlink/donor/access/`) aj
 - `POST /api/v1/donors` : crée en une transaction le donneur, son profil et son mot de passe (8 à 72 caractères).
 - `GET/PUT /access/me` : profil (nom, e-mail, téléphone, ville). Une nouvelle adresse e-mail exige `currentPassword`.
 - `POST /access/password/forgot` répond toujours `202` pour les demandes valides, sans changer le mot de passe. Si le compte existe et que l'envoi est configuré, un lien valable 30 minutes est envoyé. `POST /access/password/reset` (`token`, `next`) utilise le lien une seule fois. Après réinitialisation ou changement par `/access/password/change`, reconnectez-vous : les anciennes sessions ne sont plus valides.
-- Les essais de connexion et de récupération sont limités par compte et par client apparent. Les limites sont propres à chaque instance et le proxy peut regrouper plusieurs utilisateurs sous une seule adresse. Pour plusieurs instances, ajouter une limite partagée à l'entrée.
+- La connexion, la récupération et l'inscription du personnel gardent des limites par adresse client ; l'envoi des liens de récupération est aussi limité par compte. Pour la connexion, les échecs par compte entraînent un délai croissant plafonné à 2 secondes, sans bloquer un mot de passe valide en raison de l'historique du compte. Le délai ralentit les essais séquentiels, pas les essais parallèles ; la limite par adresse reste active. Les compteurs sont en mémoire, propres à chaque instance et remis à zéro au redémarrage. Pour plusieurs instances ou des attaques distribuées, ajouter une limite partagée à l'entrée.
 - `POST /access/admin/login` : connexion de l'administrateur.
 
 ### Comptes d'établissement et vérification
@@ -225,6 +229,16 @@ Voir `.env.example` : `DONOR_DB_*`, `STOCK_DB_*`, `HOSPITAL_DB_*` (nom, utilisat
 
 - Mettre à jour le front et le backend ensemble : l'inscription et la récupération utilisent le nouveau contrat REST. Demander aux utilisateurs de se reconnecter après le changement de format des jetons.
 - En environnement de test, sauvegarder la base et vérifier l'ajout des colonnes de récupération par Hibernate, puis faire un essai avec une adresse de test et SMTP. Sans les deux réglages (SMTP et URL du front), aucun lien n'est envoyé.
+- Avant le premier démarrage avec la contrainte sur les rendez-vous, vérifier sur une copie sauvegardée qu'il n'existe pas plusieurs lignes `BOOKED` pour le même nom de banque normalisé et la même heure. La création de l'index échoue sur ces doublons et empêche le démarrage ; elle ne supprime ni ne modifie aucune ligne. Prévoir une fenêtre de maintenance sur une base existante, car la création initiale de l'index bloque les écritures sur la table pendant sa construction. Les rendez-vous annulés restent dans l'historique et leur créneau redevient disponible.
+
+  ```sql
+  SELECT lower(trim(bank_name)) AS bank, scheduled_at, count(*)
+  FROM appointments
+  WHERE status = 'BOOKED'
+  GROUP BY lower(trim(bank_name)), scheduled_at
+  HAVING count(*) > 1;
+  ```
+
 - Vérifier séparément les anciens dossiers sans compte. Ne pas les rattacher avec un identifiant seul. L'accès aux rendez-vous et le traitement des données historiques conservent leurs règles de rôle.
 
 ## Tests
