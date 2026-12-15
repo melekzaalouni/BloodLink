@@ -34,3 +34,4 @@ target/
 /front/node_modules/
 /front/dist/
 /docker-compose.override.yml
+__pycache__/

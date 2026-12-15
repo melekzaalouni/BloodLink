@@ -18,7 +18,7 @@ BloodLink est une plateforme orientée services (SOA) destinée à faciliter la 
 - Client → Stock Service : gRPC.
 - Client → Hospital Service : SOAP/XML.
 - Chaque service métier communique avec sa propre base PostgreSQL.
-- Aucun appel direct entre les trois services métier n'est actuellement configuré dans le code vérifié.
+- Option de test (inactive par défaut) : Donor Service publie les états par banque dans Stock Service via gRPC et les états des demandes dans Hospital Service via SOAP. Les lectures et écritures du parcours web restent dans Donor Service. Voir [projection de test](remote-integration-staging.md).
 
 ## 4. Bases de données
 

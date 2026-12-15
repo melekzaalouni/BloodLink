@@ -1,5 +1,6 @@
 package tn.bloodlink.donor.access;
 
+import tn.bloodlink.donor.integration.ProjectionRecorder;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -46,10 +47,12 @@ public class BankAppointmentController {
     private final DonorLookupRepository donors;
     private final DonationValidationRepository validations;
     private final BankStockRepository stocks;
+    private final ProjectionRecorder projections;
     private final BankStockSeeder seeder;
 
     public BankAppointmentController(PlaceRepository places, StaffMemberRepository staff, BankAppointmentRepository appointments,
-            DonorLookupRepository donors, DonationValidationRepository validations, BankStockRepository stocks, BankStockSeeder seeder) {
+            DonorLookupRepository donors, DonationValidationRepository validations, BankStockRepository stocks, BankStockSeeder seeder, ProjectionRecorder projections) {
+        this.projections = projections;
         this.places = places; this.staff = staff; this.appointments = appointments; this.donors = donors;
         this.validations = validations; this.stocks = stocks; this.seeder = seeder;
     }
@@ -96,7 +99,7 @@ public class BankAppointmentController {
         Place bank = bank(who);
         if (v == null || v.present() == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "present is required (true = Valider, false = Rejeter)");
-        Appointment a = appointments.findById(id)
+        Appointment a = appointments.findLockedById(id)
                 .filter(x -> x.getBankName().equalsIgnoreCase(bank.getName()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found at this blood bank"));
         if (a.getStatus() == AppointmentStatus.CANCELLED)
@@ -114,10 +117,10 @@ public class BankAppointmentController {
             if (bt == null || bt.isBlank())
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "The donor has no blood type, cannot add to the stock");
             seeder.ensureRows(bank.getCode());
-            BankStock s = stocks.findByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bt.strip().toUpperCase()).orElseThrow(
+            BankStock s = stocks.findLockedByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bt.strip().toUpperCase()).orElseThrow(
                     () -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Unknown blood type " + bt));
             s.changeUnits(1);
-            stocks.save(s);
+            projections.stock(stocks.save(s));
             LocalDate day = a.getScheduledAt().toLocalDate();
             if (donor.getLastDonation() == null || donor.getLastDonation().isBefore(day)) {
                 donor.setLastDonation(day);

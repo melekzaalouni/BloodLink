@@ -1,5 +1,6 @@
 package tn.bloodlink.donor.access;
 
+import tn.bloodlink.donor.integration.ProjectionRecorder;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +32,11 @@ public class BankStockController {
     private final PlaceRepository places;
     private final StaffMemberRepository staff;
     private final BankStockRepository stocks;
+    private final ProjectionRecorder projections;
     private final BankStockSeeder seeder;
 
-    public BankStockController(PlaceRepository places, StaffMemberRepository staff, BankStockRepository stocks, BankStockSeeder seeder) {
+    public BankStockController(PlaceRepository places, StaffMemberRepository staff, BankStockRepository stocks, BankStockSeeder seeder, ProjectionRecorder projections) {
+        this.projections = projections;
         this.places = places; this.staff = staff; this.stocks = stocks; this.seeder = seeder;
     }
 
@@ -67,12 +70,13 @@ public class BankStockController {
         if (!ORDER.contains(bt)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "bloodType must be one of the 8 blood types");
         if (a == null || a.delta() == null || a.delta() == 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "delta is required");
         seeder.ensureRows(bank.getCode());
-        BankStock s = stocks.findByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bt).orElseThrow();
-        if (s.getUnits() + a.delta() < 0)
+        BankStock s = stocks.findLockedByPlaceCodeIgnoreCaseAndBloodType(bank.getCode(), bt).orElseThrow();
+        if ((long) s.getUnits() + a.delta() > Integer.MAX_VALUE) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock is too large");
+        if ((long) s.getUnits() + a.delta() < 0)
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("message", "Not enough stock", "bloodType", bt, "available", s.getUnits()));
         s.changeUnits(a.delta());
-        stocks.save(s);
+        projections.stock(stocks.save(s));
         return ResponseEntity.ok(new Row(s.getBloodType(), s.getUnits(), s.getThreshold(), s.isUrgent()));
     }
 

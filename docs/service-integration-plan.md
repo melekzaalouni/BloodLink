@@ -2,7 +2,7 @@
 
 ## Situation actuelle
 
-Le gateway route le REST vers Donor Service. Le site utilise `bank_stock` et `bank_requests` dans sa base. Stock Service et Hospital Service ont chacun leur propre base et répondent respectivement en gRPC et SOAP, mais ne sont pas dans ce parcours. Les ports de démonstration de ces deux services sont liés à la boucle locale par défaut ; ne pas les exposer au public sans contrôle d'accès.
+Le gateway route le REST vers Donor Service. Le site utilise `bank_stock` et `bank_requests` dans sa base. Stock Service et Hospital Service ont chacun leur propre base et répondent respectivement en gRPC et SOAP. La [projection optionnelle](remote-integration-staging.md) réplique les nouveaux changements vers ces services sans changer la source de vérité. Les ports de démonstration de ces deux services sont liés à la boucle locale par défaut ; ne pas les exposer au public sans contrôle d'accès.
 
 ## Étapes proposées avant bascule
 

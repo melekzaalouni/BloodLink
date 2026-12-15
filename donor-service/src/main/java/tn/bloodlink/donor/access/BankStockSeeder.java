@@ -1,5 +1,6 @@
 package tn.bloodlink.donor.access;
 
+import tn.bloodlink.donor.integration.ProjectionRecorder;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -32,22 +33,26 @@ public class BankStockSeeder implements CommandLineRunner {
 
     private final PlaceRepository places;
     private final BankStockRepository stocks;
+    private final ProjectionRecorder projections;
 
-    public BankStockSeeder(PlaceRepository places, BankStockRepository stocks) {
+    public BankStockSeeder(PlaceRepository places, BankStockRepository stocks, ProjectionRecorder projections) {
+        this.projections = projections;
         this.places = places;
         this.stocks = stocks;
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public void run(String... args) {
         for (Place p : places.findByKindOrderByName(Place.Kind.BANK)) ensureRows(p.getCode());
     }
 
     /** Creates the missing rows of one bank; safe to call several times. */
+    @org.springframework.transaction.annotation.Transactional
     public void ensureRows(String bankCode) {
         INITIAL.forEach((type, units) -> {
             if (stocks.findByPlaceCodeIgnoreCaseAndBloodType(bankCode, type).isEmpty()) {
-                stocks.save(new BankStock(bankCode, type, units, DEFAULT_THRESHOLD));
+                projections.stock(stocks.save(new BankStock(bankCode, type, units, DEFAULT_THRESHOLD)));
             }
         });
     }

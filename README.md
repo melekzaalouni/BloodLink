@@ -33,7 +33,7 @@ Consulter la [fiche d'architecture](docs/architecture.md) et le [budget de timeo
 | Stock Service | gRPC / Spring Boot | 9090 |
 | Hospital Service | SOAP / Spring WS | 8083 |
 
-Le gateway route `/api/v1/**` et la documentation Swagger vers le Donor Service. Le parcours web actuel utilise encore `/bank-stock` et `/bank-requests` dans Donor Service. Les services gRPC et SOAP fonctionnent séparément pour les démonstrations et ne sont pas appelés par le Donor Service. Voir [plan de raccordement](docs/service-integration-plan.md).
+Le gateway route `/api/v1/**` et la documentation Swagger vers le Donor Service. Le parcours web actuel utilise encore `/bank-stock` et `/bank-requests` dans Donor Service. Les services gRPC et SOAP gardent leurs interfaces de démonstration. [La projection interne](docs/remote-integration-staging.md), désactivée par défaut, permet de tester leur raccordement sans changer la source des écritures REST. Voir [plan de bascule](docs/service-integration-plan.md).
 
 ### Bases de données
 
@@ -313,7 +313,7 @@ Le dossier `docs/` contient aussi les documents du projet à côté du site cons
 
 ## Limites connues
 
-- Le site utilise le stock et les demandes REST du Donor Service. Le gRPC et le SOAP ne sont pas encore raccordés à ce parcours. Le [plan de raccordement](docs/service-integration-plan.md) décrit les contrats, la migration et les tests à prévoir.
+- Le site utilise le stock et les demandes REST du Donor Service. Le gRPC et le SOAP reçoivent une copie de ces écritures si la [projection de test](docs/remote-integration-staging.md) est activée. Le [plan de bascule](docs/service-integration-plan.md) décrit les décisions à prendre avant de transférer la source de vérité.
 - Aucune donnée d'exemple n'est chargée : les hôpitaux et banques viennent du CSV, les donneurs, rendez-vous et demandes de l'usage réel.
 - Le numéro d'agrément d'un établissement est vérifié par l'administrateur, pas par le programme. Pas de captcha sur le formulaire public (200 demandes en attente au maximum).
 - Les statistiques sont calculées en mémoire : adaptées à un petit volume.
