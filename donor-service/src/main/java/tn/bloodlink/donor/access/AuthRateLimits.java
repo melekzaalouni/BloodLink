@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Bounded fixed-window limiter for a single donor-service instance. Never trusts client-supplied forwarding headers. */
+/** Bounded fixed-window limiter for a single donor-service instance. Uses the client identity resolved by ClientAddress. */
 @Component
 public class AuthRateLimits {
     private static final int MAX_KEYS = 20_000;

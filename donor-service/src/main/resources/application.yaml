@@ -10,7 +10,12 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/donor_db}
     username: ${DB_USER:donor}
     password: ${DB_PASSWORD}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/booking-slot-postgresql.sql
   jpa:
+    defer-datasource-initialization: true
     hibernate:
       ddl-auto: update
     open-in-view: false

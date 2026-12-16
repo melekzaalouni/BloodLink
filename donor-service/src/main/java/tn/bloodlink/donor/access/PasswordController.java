@@ -23,10 +23,11 @@ public class PasswordController {
 
     private final PasswordResetService passwords;
     private final AuthRateLimits limits;
+    private final ClientAddress clients;
 
-    public PasswordController(PasswordResetService passwords, AuthRateLimits limits) {
+    public PasswordController(PasswordResetService passwords, AuthRateLimits limits, ClientAddress clients) {
         this.passwords = passwords;
-        this.limits = limits;
+        this.limits = limits; this.clients = clients;
     }
 
     /** For any account, including a missing or throttled one, return the same response. */
@@ -38,7 +39,7 @@ public class PasswordController {
         String role = r.role().strip().toUpperCase(Locale.ROOT);
         String email = r.email().strip().toLowerCase(Locale.ROOT);
         if (Set.of("DONOR", "HOSPITAL", "BANK").contains(role)
-                && limits.allow("forgot-client", req.getRemoteAddr(), 30, 60_000)
+                && limits.allow("forgot-client", clients.from(req), 30, 60_000)
                 && limits.allow("forgot-account", role + ":" + email, 3, 900_000)) {
             passwords.request(role, r.code(), email);
         }
@@ -48,7 +49,7 @@ public class PasswordController {
     @PostMapping("/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reset(@Valid @RequestBody ResetRequest r, HttpServletRequest req) {
-        limits.require("reset-client", req.getRemoteAddr(), 60, 60_000);
+        limits.require("reset-client", clients.from(req), 60, 60_000);
         passwords.reset(r.token(), r.next());
     }
 

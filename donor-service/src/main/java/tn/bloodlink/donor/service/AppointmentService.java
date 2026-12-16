@@ -56,18 +56,19 @@ public class AppointmentService {
     @Transactional
     public AppointmentResponse book(Long donorId, AppointmentRequest req) {
         Donor donor = donorService.find(donorId); // 404 si inconnu
+        String bankName = req.bankName().trim();
         checkEligibility(donor.getLastDonation(), req.scheduledAt().toLocalDate());
-        checkRegion(donorId, req.bankName());
-        checkStockCap(donor.getBloodType(), req.bankName());
+        checkRegion(donorId, bankName);
+        checkStockCap(donor.getBloodType(), bankName);
         // Créneau déjà pris dans ce centre : refus côté serveur (409), pas seulement dans le site.
-        if (!takenAt(req.bankName(), req.scheduledAt(), null).isEmpty()) {
+        if (!takenAt(bankName, req.scheduledAt(), null).isEmpty()) {
             throw new ConflictException("This time slot is already booked at this blood bank");
         }
-        Appointment a = new Appointment(donorId, req.bankName(), req.scheduledAt());
-        Appointment saved = appointments.save(a);
+        Appointment a = new Appointment(donorId, bankName, req.scheduledAt());
+        Appointment saved = appointments.saveAndFlush(a);
         // Confirmation e-mail to the donor and to the bank (fire-and-forget: never blocks the booking).
-        String bankEmail = places.findByKindAndNameIgnoreCase(Place.Kind.BANK, req.bankName()).map(Place::getContactEmail).orElse(null);
-        notices.appointmentBooked(donor.getEmail(), donor.getFullName(), donor.getCin(), bankEmail, req.bankName(), req.scheduledAt());
+        String bankEmail = places.findByKindAndNameIgnoreCase(Place.Kind.BANK, bankName).map(Place::getContactEmail).orElse(null);
+        notices.appointmentBooked(donor.getEmail(), donor.getFullName(), donor.getCin(), bankEmail, bankName, req.scheduledAt());
         return AppointmentResponse.from(saved);
     }
 
@@ -79,15 +80,16 @@ public class AppointmentService {
         if (a.getStatus() == AppointmentStatus.CANCELLED) {
             throw new BusinessRuleException("A cancelled appointment cannot be changed");
         }
+        String bankName = req.bankName().trim();
         checkEligibility(donor.getLastDonation(), req.scheduledAt().toLocalDate());
-        checkRegion(donorId, req.bankName());
-        checkStockCap(donor.getBloodType(), req.bankName());
-        if (!takenAt(req.bankName(), req.scheduledAt(), a.getId()).isEmpty()) {
+        checkRegion(donorId, bankName);
+        checkStockCap(donor.getBloodType(), bankName);
+        if (!takenAt(bankName, req.scheduledAt(), a.getId()).isEmpty()) {
             throw new ConflictException("This time slot is already booked at this blood bank");
         }
-        a.setBankName(req.bankName());
+        a.setBankName(bankName);
         a.setScheduledAt(req.scheduledAt());
-        return AppointmentResponse.from(appointments.save(a));
+        return AppointmentResponse.from(appointments.saveAndFlush(a));
     }
 
     /** V7 : annuler un rendez-vous. Le créneau redevient libre pour tout le monde. */
@@ -109,7 +111,7 @@ public class AppointmentService {
 
     /** Le rendez-vous existe et appartient bien à ce donneur. */
     private Appointment own(Long donorId, Long appointmentId) {
-        return appointments.findById(appointmentId)
+        return appointments.findLockedById(appointmentId)
                 .filter(a -> a.getDonorId().equals(donorId))
                 .orElseThrow(() -> new NotFoundException("Appointment " + appointmentId + " not found"));
     }
